@@ -129,8 +129,8 @@ class Api:
     def set_gain(self, db):
         return self._run(lambda c: c.set_gain(float(db)))
 
-    def set_loud_mode(self, on):
-        self._run(lambda c: c.set_loud_mode(bool(on)))
+    def set_dense(self, on):
+        self._run(lambda c: c.set_dense(bool(on)))
 
     def set_exclusive(self, on):
         self._run(lambda c: c.set_exclusive(bool(on)))
@@ -168,7 +168,7 @@ class Worker:
             log.warning("automatic routing unavailable: %s", e)
         deps = Deps(
             list_devices=wasapi.list_render_endpoints, default_output=wasapi.default_render_endpoint_id,
-            make_engine=lambda src, out, excl, loud: Engine(src, out, exclusive=excl, loud_mode=loud),
+            make_engine=lambda src, out, excl, dense: Engine(src, out, exclusive=excl, dense=dense),
             spotify_state=spotify.check, load_settings=load_settings, save_settings=save_settings, keeper=keeper,
             get_volume=wasapi.get_endpoint_volume, set_volume=wasapi.set_endpoint_volume, startup=startup,
             log=log.info)

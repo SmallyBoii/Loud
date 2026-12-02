@@ -114,7 +114,7 @@
       <dt id="aftLabel">Afterwards</dt><dd id="after"></dd>
     </dl></div>
     <div class="card">
-      <div class="t"><span>Loud mode, louder with some distortion</span><button class="tg" id="loud" role="switch" aria-checked="false" aria-label="Loud mode"></button></div>
+      <div class="t"><span>Dense mode, louder with no audible distortion</span><button class="tg" id="dense" role="switch" aria-checked="false" aria-label="Dense mode"></button></div>
       <div class="t"><span>Bypass Windows effects (mutes other apps)</span><button class="tg" id="excl" role="switch" aria-checked="false" aria-label="Bypass Windows effects (other apps go silent on the output)"></button></div>
       <div class="t" id="startupRow"><span>Start with Windows</span><button class="tg" id="startup" role="switch" aria-checked="false" aria-label="Start with Windows"></button></div>
     </div>
@@ -145,7 +145,7 @@ function render(s) {
   go.textContent = on ? "Stop" : "Start";
   go.className = on ? "btn" : "btn primary";
   if (!dragging) setGainView(s.gain_db);
-  setSwitch($("loud"), s.loud_mode);
+  setSwitch($("dense"), s.dense);
   setSwitch($("excl"), s.exclusive);
   $("startupRow").setAttribute("aria-disabled", s.startup_available ? "false" : "true");
   setSwitch($("startup"), s.startup_on, !s.startup_available);
@@ -245,7 +245,7 @@ function wire() {
   gain.addEventListener("pointerup", () => { dragging = false; });
   gain.addEventListener("wheel", e => { e.preventDefault(); const v = Math.max(-24, Math.min(24, parseFloat(gain.value) + (e.deltaY < 0 ? 0.5 : -0.5))); setGainView(v); api.set_gain(v); }, { passive: false });
   $("num").ondblclick = () => api.set_gain(0).then(() => setGainView(0));
-  for (const [id, fn] of [["loud", "set_loud_mode"], ["excl", "set_exclusive"], ["startup", "set_startup"]]) {
+  for (const [id, fn] of [["dense", "set_dense"], ["excl", "set_exclusive"], ["startup", "set_startup"]]) {
     $(id).onclick = () => { const on = $(id).getAttribute("aria-checked") !== "true"; setSwitch($(id), on); api[fn](on); };
   }
   window.addEventListener("resize", () => state && drawWave(state.wave));
@@ -258,7 +258,7 @@ if (location.search.includes("demo")) {
   const wave = []; let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < 220; i++) { const beat = Math.pow(Math.max(0, Math.sin(i / 220 * Math.PI * 22)), 3); const v = Math.min(1.35, .32 + .55 * rnd() * (.6 + beat) + .25 * beat); wave.push([Math.min(v, 1) * 0.85, v > 1]); }
   window.addEventListener("DOMContentLoaded", () => render({ phase: "boosting", headline: "Boosting Spotify", pill: "Spotify sent to 6 - 25G3ZM", pill_level: "ok",
-    running: true, want_running: true, gain_db: 9, loud_mode: false, exclusive: false, startup_available: true, startup_on: true,
+    running: true, want_running: true, gain_db: 9, dense: false, exclusive: false, startup_available: true, startup_on: true,
     plays_on: "Speakers (Realtek(R) Audio)", source: "m", sources: [{ id: "m", name: "6 - 25G3ZM (AMD High Definition Audio Device)" }],
     source_locked: true, afterwards: "Spotify goes back to Speakers", volume: 1, wave }));
 }

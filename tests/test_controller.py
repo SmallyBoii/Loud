@@ -22,8 +22,8 @@ class FakeMeters:
 class FakeEngine:
     fail_next = []
 
-    def __init__(self, source, output, exclusive, loud_mode):
-        self.source_id, self.output_id, self.exclusive, self.loud_mode = source, output, exclusive, loud_mode
+    def __init__(self, source, output, exclusive, dense):
+        self.source_id, self.output_id, self.exclusive, self.dense = source, output, exclusive, dense
         self.gain_db = 0.0
         self.running = False
         self.error = None
@@ -280,6 +280,17 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(w.keeper.engaged, engaged)
         self.assertFalse(w.keeper.owed)
         self.assertTrue(w.settings["autostart"])     # still opens running next time
+
+    def test_dense_mode_is_sent_to_the_engine_and_remembered(self):
+        w = World()
+        c = w.controller()
+        c.start()
+        c.set_dense(True)
+        self.assertTrue(w.engines[-1].dense)
+        self.assertTrue(w.settings["dense"])
+        w2 = World(settings=dict(w.settings, autostart=True))
+        w2.controller()
+        self.assertTrue(w2.engines[-1].dense)
 
     def test_short_name(self):
         self.assertEqual(short_name("6 - 25G3ZM (AMD High Definition Audio Device)"), "6 - 25G3ZM")

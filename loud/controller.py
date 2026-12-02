@@ -21,7 +21,7 @@ CHECK_S = 1.0            # routing, default output and Spotify checks
 class Deps:
     list_devices: Callable[[], list]                 # [(endpoint_id, name)]
     default_output: Callable[[], Optional[str]]
-    make_engine: Callable[..., Any]                  # (source, output, exclusive, loud_mode) -> Engine-like
+    make_engine: Callable[..., Any]                  # (source, output, exclusive, dense) -> Engine-like
     spotify_state: Callable[[list], Any]             # endpoint ids -> SpotifyState
     load_settings: Callable[[], dict]
     save_settings: Callable[[dict], None]
@@ -45,7 +45,7 @@ class Controller:
         s = deps.load_settings() or {}
         self.saved_source = s.get("source")
         self.exclusive = bool(s.get("exclusive", False))
-        self.loud_mode = bool(s.get("loud_mode", False))
+        self.dense = bool(s.get("dense", False))
         self.gain_db = float(min(max(s.get("gain_db", 0.0), MIN_GAIN_DB), MAX_GAIN_DB))
         self.want_running = bool(s.get("autostart", False))
         self.window = s.get("window")                  # [x, y, width, height] or None
@@ -74,7 +74,7 @@ class Controller:
             return None
 
     def _save(self, autostart=None):
-        self.d.save_settings({"source": self.saved_source, "exclusive": self.exclusive, "loud_mode": self.loud_mode,
+        self.d.save_settings({"source": self.saved_source, "exclusive": self.exclusive, "dense": self.dense,
                               "gain_db": self.gain_db,
                               "autostart": self.want_running if autostart is None else autostart,
                               "window": self.window})
@@ -100,7 +100,7 @@ class Controller:
         if not self.source:
             self.problem = "needs_device"
             return
-        engine = self.d.make_engine(self.source, self.output, self.exclusive, self.loud_mode)
+        engine = self.d.make_engine(self.source, self.output, self.exclusive, self.dense)
         engine.gain_db = self.gain_db
         try:
             engine.start()
@@ -162,11 +162,11 @@ class Controller:
         with self._lock:
             return self.set_gain(0.0 if step == 0 else self.gain_db + step)
 
-    def set_loud_mode(self, on):
+    def set_dense(self, on):
         with self._lock:
-            self.loud_mode = bool(on)
+            self.dense = bool(on)
             if self.engine:
-                self.engine.loud_mode = self.loud_mode
+                self.engine.dense = self.dense
             self._save()
 
     def set_exclusive(self, on):
@@ -255,7 +255,7 @@ class Controller:
             return {
                 "phase": phase, "headline": headline, "pill": pill, "pill_level": level,
                 "running": self.engine is not None, "want_running": self.want_running,
-                "gain_db": self.gain_db, "loud_mode": self.loud_mode, "exclusive": self.exclusive,
+                "gain_db": self.gain_db, "dense": self.dense, "exclusive": self.exclusive,
                 "startup_available": bool(startup and startup.available()),
                 "startup_on": bool(startup and startup.available() and self._guard(startup.is_enabled)),
                 "plays_on": self._name(self.output) or "No output found",

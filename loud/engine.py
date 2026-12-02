@@ -11,7 +11,8 @@ import numpy as np
 
 from . import wasapi
 from .config import LOG_PATH
-from .dsp import GainStage, Limiter, lin_to_db, soft_clip
+from .dense import DenseProcessor
+from .dsp import GainStage, Limiter, lin_to_db
 
 log = logging.getLogger("loud")
 
@@ -121,13 +122,13 @@ class Engine:
     """`exclusive=False` plays into the normal Windows mixer (other apps keep working);
     `exclusive=True` takes the output over and bypasses Windows effects."""
 
-    def __init__(self, source_id, output_id, exclusive=False, open_devices=None, loud_mode=False):
+    def __init__(self, source_id, output_id, exclusive=False, open_devices=None, dense=False):
         self.source_id = source_id
         self.output_id = output_id
         self.exclusive = exclusive
         self._open_devices = open_devices or (lambda src, out: _open_wasapi(src, out, exclusive))
         self.gain_db = 0.0
-        self.loud_mode = loud_mode     # soft saturation before the limiter: louder, but audibly distorted
+        self.dense = dense             # multiband compression + presence before the limiter (see dense.py)
         self.meters = Meters()
         self.error = None
         self.info = ""
@@ -163,12 +164,13 @@ class Engine:
             low_water = int(rate * LOW_WATER_S)
             prime = int(rate * PRIME_S)
             ring, gain, limiter = _Ring(), GainStage(rate), Limiter(rate)
+            dense = DenseProcessor(rate)
             self.meters.set_rate(rate)
             render.prefill(target)
             self.info = (f"{render.describe()}, "
-                         f"~{(target + limiter.latency_frames) * 1000 // rate} ms added latency")
+                         f"~{(target + limiter.latency_frames + dense.latency_frames) * 1000 // rate} ms added latency")
             self._ready.set()
-            self._stream(capture, render, ring, gain, limiter, rate, target, low_water, prime)
+            self._stream(capture, render, ring, gain, dense, limiter, rate, target, low_water, prime)
         except (wasapi.WasapiError, OSError) as e:
             self.error = str(e) if isinstance(e, wasapi.WasapiError) else wasapi.explain(e)
             log.warning("engine stopped: %s", self.error)
@@ -181,7 +183,7 @@ class Engine:
                     dev.close()
             self._ready.set()
 
-    def _stream(self, capture, render, ring, gain, limiter, rate, target, low_water, prime):
+    def _stream(self, capture, render, ring, gain, dense, limiter, rate, target, low_water, prime):
         playing = False
         fade_out_until = None
         while True:
@@ -215,8 +217,7 @@ class Engine:
                 continue
 
             block = gain.process(block, self.gain_db, mute=fade_out_until is not None)
-            if self.loud_mode:
-                block = soft_clip(block)
+            block = dense.process(block, self.dense)
             block, lowest = limiter.process(block)
             render.write(block)
             peak = float(np.abs(block).max()) if len(block) else 0.0
