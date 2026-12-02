@@ -19,7 +19,7 @@ class AdviceTests(unittest.TestCase):
     def test_playing_straight_to_headphones_warns_and_names_the_fix(self):
         lvl, text = level(running=True, playing_on="out", seen_on={"out"})
         self.assertEqual(lvl, "warn")
-        self.assertIn("Volume mixer", text)
+        self.assertIn("Press Start", text)
         self.assertIn("Monitor", text)
 
     def test_playing_on_a_third_device_warns(self):

@@ -1,6 +1,7 @@
 """Real-time loop: loopback capture -> gain -> limiter -> exclusive-mode headphone output."""
 import ctypes
 import logging
+import math
 import threading
 import time
 from collections import deque
@@ -23,13 +24,45 @@ RING_TRIM_TO_S = 0.030
 FADE_OUT_S = 0.05
 
 
-class Meters:
-    """Peaks accumulated since the last `take()`, so the UI sees silence as silence."""
+WAVE_COLUMNS = 220          # the window's waveform shows the last WAVE_SECONDS in this many columns
+WAVE_SECONDS = 6.0
+WAVE_FLOOR_DB = -36.0       # a column's loudness is shown from this level (empty) up to 0 dBFS (full height)
+HELD_DB = 0.5               # a column counts as held when the limiter turned it down by at least this much
 
-    def __init__(self):
+
+class Meters:
+    """Peaks accumulated since the last `take()`, so the UI sees silence as silence, plus a short history for
+    the waveform: one (level, held) pair per column. `level` is the column's average loudness (RMS) on a dB
+    scale from WAVE_FLOOR_DB (0.0) to 0 dBFS (1.0); peaks are useless here because loud masters touch the top
+    in every column. `held` means the limiter turned that moment down by at least HELD_DB."""
+
+    def __init__(self, rate=48000):
         self.in_peak = 0.0
         self.out_peak = 0.0
         self.reduction_db = 0.0
+        self.history = deque(maxlen=WAVE_COLUMNS)
+        self.set_rate(rate)
+
+    def set_rate(self, rate):
+        self._column_frames = max(1, int(rate * WAVE_SECONDS / WAVE_COLUMNS))
+        self._frames = 0
+        self._col_energy = 0.0
+        self._col_reduction = 0.0
+
+    def feed(self, sum_squares, frames, reduction_db):
+        """Called by the engine for every block it plays: the block's summed squared samples (both channels),
+        its length, and the most gain reduction the limiter applied in it."""
+        self._col_energy += sum_squares
+        self._col_reduction = max(self._col_reduction, reduction_db)
+        self._frames += frames
+        if self._frames >= self._column_frames:
+            rms = math.sqrt(self._col_energy / (2 * self._frames))
+            level = (lin_to_db(rms) - WAVE_FLOOR_DB) / -WAVE_FLOOR_DB
+            self.history.append((round(min(max(level, 0.0), 1.0), 3), self._col_reduction >= HELD_DB))
+            self._frames, self._col_energy, self._col_reduction = 0, 0.0, 0.0
+
+    def wave(self):
+        return list(self.history)
 
     def take(self):
         values = (self.in_peak, self.out_peak, self.reduction_db)
@@ -130,6 +163,7 @@ class Engine:
             low_water = int(rate * LOW_WATER_S)
             prime = int(rate * PRIME_S)
             ring, gain, limiter = _Ring(), GainStage(rate), Limiter(rate)
+            self.meters.set_rate(rate)
             render.prefill(target)
             self.info = (f"{render.describe()}, "
                          f"~{(target + limiter.latency_frames) * 1000 // rate} ms added latency")
@@ -185,6 +219,8 @@ class Engine:
                 block = soft_clip(block)
             block, lowest = limiter.process(block)
             render.write(block)
-            self.meters.out_peak = max(self.meters.out_peak, float(np.abs(block).max()))
+            peak = float(np.abs(block).max()) if len(block) else 0.0
+            self.meters.out_peak = max(self.meters.out_peak, peak)
+            self.meters.feed(float(np.square(block, dtype=np.float64).sum()), len(block), -lin_to_db(lowest))
             self.meters.reduction_db = max(self.meters.reduction_db, -lin_to_db(lowest))
             time.sleep(POLL_S)

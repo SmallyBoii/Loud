@@ -22,27 +22,29 @@ class _ProcessEntry(ctypes.Structure):
                 ("pcPriClassBase", wintypes.LONG), ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_wchar * 260)]
 
 
-def _spotify_running():
+def spotify_pids():
+    """Process ids of every running Spotify.exe (Spotify runs several; one of them owns the audio)."""
     kernel32 = ctypes.windll.kernel32
     kernel32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
     snapshot = kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
     if not snapshot or snapshot == ctypes.c_void_p(-1).value:
-        return False
+        return []
+    found = []
     try:
         entry = _ProcessEntry()
         entry.dwSize = ctypes.sizeof(entry)
         ok = kernel32.Process32FirstW(ctypes.c_void_p(snapshot), ctypes.byref(entry))
         while ok:
             if entry.szExeFile.lower() == PROCESS:
-                return True
+                found.append(entry.th32ProcessID)
             ok = kernel32.Process32NextW(ctypes.c_void_p(snapshot), ctypes.byref(entry))
-        return False
+        return found
     finally:
         kernel32.CloseHandle(ctypes.c_void_p(snapshot))
 
 
 def check(endpoint_ids):
-    state = SpotifyState(running=_spotify_running())
+    state = SpotifyState(running=bool(spotify_pids()))
     for ident in endpoint_ids:
         for name, session_state in wasapi.audio_sessions(ident):
             if name.lower() == PROCESS:
@@ -55,8 +57,7 @@ def check(endpoint_ids):
 def advice(state, source_id, output_id, names):
     """(level, message) telling the user whether Spotify will reach Loud. level: ok | warn | info."""
     source, output = names.get(source_id, "Loud's input"), names.get(output_id, "your headphones")
-    fix = (f"In Windows Volume mixer, set Spotify's output device to {source} "
-           "(some Spotify versions also have an Output device setting in Settings > Playback).")
+    fix = f"Press Start and Loud sends it to {source} by itself (and puts it back when it stops)."
     if not state.running:
         return "info", "Spotify isn't running. Open it and play something."
     if state.playing_on == source_id:

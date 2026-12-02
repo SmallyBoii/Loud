@@ -2,7 +2,6 @@
 import math
 
 import numpy as np
-from numpy.lib.stride_tricks import sliding_window_view
 
 MAX_GAIN_DB = 24.0
 MIN_GAIN_DB = -24.0
@@ -14,6 +13,19 @@ def db_to_lin(db):
 
 def lin_to_db(x):
     return 20.0 * math.log10(max(x, 1e-9))
+
+
+def sliding_min(x, w):
+    """min(x[i:i + w]) for every full window, in O(n) (van Herk / Gil-Werman): split into blocks of w,
+    take running minima forwards and backwards inside each block, and combine the two at each window."""
+    n = len(x)
+    if n < w:
+        return np.empty(0, dtype=x.dtype)
+    m = n - w + 1
+    padded = np.concatenate([x, np.full((-n) % w, np.inf, dtype=x.dtype)]).reshape(-1, w)
+    forward = np.minimum.accumulate(padded, axis=1).ravel()
+    backward = np.minimum.accumulate(padded[:, ::-1], axis=1)[:, ::-1].ravel()
+    return np.minimum(backward[:m], forward[w - 1:w - 1 + m])
 
 
 class Limiter:
@@ -31,11 +43,29 @@ class Limiter:
         self._audio = np.zeros((self.look, 2), dtype=np.float32)   # samples waiting to be output
         self._required = np.ones(self.look, dtype=np.float32)      # gain each of those samples needs
         self._floor_hist = np.ones(self.look - 1, dtype=np.float32)
-        self._gain = 1.0
+        self._att = 0.0        # current attenuation, as -ln(gain); 0 = no gain reduction
 
     @property
     def latency_frames(self):
         return self.look
+
+    _CHUNK = 8192   # keeps r ** -i well inside float64 range for any sample rate
+
+    def _gains(self, target):
+        """Per-sample gain: attack instantly to `target`, release exponentially (in dB) towards it.
+
+        The recursion att[i] = max(A[i], r * att[i-1]) with A = -ln(target) is a running maximum of
+        A[j] * r ** (i - j), so it is computed with one numpy accumulate per chunk instead of a Python loop."""
+        r = self.release
+        out = np.empty(len(target), dtype=np.float32)
+        for start in range(0, len(target), self._CHUNK):
+            a = -np.log(np.clip(target[start:start + self._CHUNK], 1e-9, 1.0))
+            powers = r ** np.arange(len(a), dtype=np.float64)
+            held = np.maximum.accumulate(a / powers)
+            att = powers * np.maximum(held, self._att * r)
+            self._att = float(att[-1])
+            out[start:start + len(a)] = np.exp(-att)
+        return out
 
     def process(self, block):
         """Limit an (N, 2) float32 block. Returns (output, lowest_gain_used); output is delayed by `latency_frames`."""
@@ -48,23 +78,17 @@ class Limiter:
         ext_audio = np.concatenate([self._audio, block])
 
         # Lowest requirement among this sample and the next `look` samples: gain starts falling early.
-        floor = sliding_window_view(ext_required, self.look + 1).min(axis=1)
+        floor = sliding_min(ext_required, self.look + 1)
         # Average it over the last `look` samples so the fall is a smooth ramp that lands on the peak.
         ext_floor = np.concatenate([self._floor_hist, floor])
         csum = np.concatenate([[0.0], np.cumsum(ext_floor, dtype=np.float64)])
-        target = ((csum[self.look:] - csum[:-self.look]) / self.look).tolist()
+        target = (csum[self.look:] - csum[:-self.look]) / self.look
 
-        gain, r = self._gain, self.release
-        gains = [0.0] * n
-        for i, t in enumerate(target):
-            gain = t if t < gain else r * gain + (1.0 - r) * t
-            gains[i] = gain
-        self._gain = gain
+        g = self._gains(np.asarray(target, dtype=np.float64))
 
         self._audio = ext_audio[n:]
         self._required = ext_required[n:]
         self._floor_hist = ext_floor[n:]
-        g = np.asarray(gains, dtype=np.float32)
         out = ext_audio[:n] * g[:, None]
         np.clip(out, -self.ceiling, self.ceiling, out=out)
         return out, float(g.min())

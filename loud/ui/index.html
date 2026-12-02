@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>Loud</title>
+<style>
+  :root {
+    --base: #f3f3f3; --layer: #fbfbfb; --layer2: #ffffff; --stroke: #e1e1e1; --ink: #1b1b1b; --dim: #616161;
+    --accent: #0067c0; --on-accent: #ffffff; --held: #c96a00; --ceil: #c4431d; --bad: #c42b1c; --warn: #9d5d00;
+    --bg: linear-gradient(135deg, #eef1f6 0%, #f4f4f4 55%, #f3eff1 100%);
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --base: #1d1f24; --layer: #272a31; --layer2: #2f333b; --stroke: #3a3f49; --ink: #f3f4f6; --dim: #a5abb6;
+      --accent: #4cc2ff; --on-accent: #0b1a24; --held: #ffb35c; --ceil: #ff8a5c; --bad: #ff99a4; --warn: #fce100;
+      --bg: linear-gradient(135deg, #22262e 0%, #1c1f25 55%, #211f26 100%);
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--bg); color: var(--ink); font: 14px/1.4 "Segoe UI Variable Text", "Segoe UI", sans-serif;
+         user-select: none; -webkit-user-select: none; overflow: hidden; }
+  button, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .content { padding: 14px 24px 18px; display: flex; flex-direction: column; gap: 14px; height: 100%; min-height: 0; }
+
+  .head { display: flex; align-items: center; gap: 14px; min-height: 38px; }
+  .head h1 { margin: 0; font: 600 28px/1.1 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -.01em; white-space: nowrap; }
+  .pill { font-size: 12px; padding: 3px 10px; border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .pill.ok   { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+  .pill.info { background: color-mix(in srgb, var(--dim) 16%, transparent); color: var(--dim); }
+  .pill.warn { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+  .pill.bad  { background: color-mix(in srgb, var(--bad) 16%, transparent); color: var(--bad); }
+  .btn { height: 34px; padding: 0 22px; border-radius: 5px; background: var(--layer2); border: 1px solid var(--stroke); cursor: default; }
+  .btn:hover { background: color-mix(in srgb, var(--layer2) 85%, var(--ink)); }
+  .btn:active { opacity: .85; }
+  .btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; font-weight: 600; }
+  .btn.primary:hover { background: color-mix(in srgb, var(--accent) 88%, var(--ink)); }
+  .head .btn { margin-left: auto; flex: none; }
+
+  .scope { position: relative; flex: 1 1 230px; min-height: 150px; border-radius: 8px; background: var(--layer); border: 1px solid var(--stroke); overflow: hidden; }
+  .scope canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .lab { position: absolute; font-size: 12px; color: var(--dim); }
+  .lab.now { left: 14px; top: 10px; }
+  .lab.key { left: 130px; top: 10px; display: flex; gap: 14px; }
+  .lab.key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  .lab.ceil { right: 14px; top: 10px; color: var(--ceil); }
+  .empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--dim); font-size: 14px; padding: 0 40px; }
+  .empty b { display: block; color: var(--ink); font-weight: 600; font-size: 15px; margin-bottom: 4px; }
+
+  .boost { display: grid; grid-template-columns: 170px 1fr; align-items: center; gap: 22px; padding: 0 4px; }
+  .num { font: 600 46px/1 "Segoe UI Variable Display", "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -.02em; white-space: nowrap; }
+  .num small { font-size: 18px; font-weight: 400; color: var(--dim); margin-left: 6px; letter-spacing: 0; }
+  .slider { position: relative; height: 42px; }
+  input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; margin: 0; height: 26px; background: transparent; }
+  input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
+    background: linear-gradient(to right, var(--accent) 0 var(--fill, 50%), var(--stroke) var(--fill, 50%) 100%); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -9px; border-radius: 50%;
+    background: radial-gradient(circle, var(--accent) 0 5.5px, var(--layer2) 6.5px); border: 1px solid var(--stroke);
+    box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: background .1s; }
+  input[type=range]:hover::-webkit-slider-thumb { background: radial-gradient(circle, var(--accent) 0 7px, var(--layer2) 8px); }
+  input[type=range]:focus-visible { outline: none; }
+  input[type=range]:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .sc { position: absolute; left: 0; right: 0; top: 26px; display: flex; justify-content: space-between; font-size: 11.5px; color: var(--dim); padding: 0 2px; pointer-events: none; }
+
+  .row { display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; }
+  .card { background: var(--layer); border: 1px solid var(--stroke); border-radius: 8px; padding: 12px 16px; font-size: 13px; min-width: 0; }
+  .card dl { margin: 0; display: grid; grid-template-columns: 78px minmax(0, 1fr); row-gap: 6px; align-items: center; }
+  .card dt { color: var(--dim); }
+  .card dd { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card select { width: 100%; background: var(--layer2); border: 1px solid var(--stroke); border-radius: 4px; padding: 2px 6px; }
+  .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+  .warnline { color: var(--warn); }
+  .t { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; gap: 12px; }
+  .t[aria-disabled=true] { opacity: .45; }
+  .tg { width: 40px; height: 20px; border-radius: 10px; border: 1px solid var(--dim); position: relative; background: transparent; padding: 0; flex: none; cursor: default; }
+  .tg::after { content: ""; position: absolute; top: 4px; left: 4px; width: 10px; height: 10px; border-radius: 50%; background: var(--dim); transition: left .12s; }
+  .tg[aria-checked=true] { background: var(--accent); border-color: var(--accent); }
+  .tg[aria-checked=true]::after { left: 24px; background: var(--on-accent); }
+  .tg:disabled { opacity: .5; }
+  .foot { font-size: 12px; color: var(--dim); }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style></head>
+<body>
+<main class="content">
+  <div class="head">
+    <h1 id="headline">Loud is off</h1>
+    <span id="pill" class="pill info">Spotify plays normally</span>
+    <button id="go" class="btn primary">Start</button>
+  </div>
+
+  <div class="scope" aria-label="Boosted Spotify over the last 6 seconds">
+    <canvas id="wave"></canvas>
+    <div class="lab now">Last 6 seconds</div>
+    <div class="lab key"><span><i style="background:var(--accent)"></i>Boosted Spotify</span><span><i style="background:var(--held)"></i>Held down by the limiter</span></div>
+    <div class="lab ceil">Ceiling &minus;0.3 dB</div>
+    <div class="empty" id="empty"></div>
+  </div>
+
+  <div class="boost">
+    <div class="num" id="num">+0.0<small>dB</small></div>
+    <div class="slider">
+      <input id="gain" type="range" min="-24" max="24" step="0.5" value="0" aria-label="Boost in decibels">
+      <div class="sc"><span>&minus;24</span><span>&minus;12</span><span>0</span><span>+12</span><span>+24</span></div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="card"><dl>
+      <dt>Plays on</dt><dd id="plays" title=""></dd>
+      <dt>Listens on</dt><dd id="listens"></dd>
+      <dt id="aftLabel">Afterwards</dt><dd id="after"></dd>
+    </dl></div>
+    <div class="card">
+      <div class="t"><span>Loud mode, louder with some distortion</span><button class="tg" id="loud" role="switch" aria-checked="false" aria-label="Loud mode"></button></div>
+      <div class="t"><span>Bypass Windows effects</span><button class="tg" id="excl" role="switch" aria-checked="false" aria-label="Bypass Windows effects (other apps go silent on the output)"></button></div>
+      <div class="t" id="startupRow"><span>Start with Windows</span><button class="tg" id="startup" role="switch" aria-checked="false" aria-label="Start with Windows"></button></div>
+    </div>
+  </div>
+  <div class="foot">Ctrl+Alt+PgUp / PgDn changes the boost by 1 dB from any window. Ctrl+Alt+0 resets it.</div>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let api = null, state = null, dragging = false, lastSel = "";
+
+function fmt(db) { return (db > 0 ? "+" : db < 0 ? "−" : "+") + Math.abs(db).toFixed(1); }
+function setGainView(db) {
+  $("num").innerHTML = fmt(db) + "<small>dB</small>";
+  $("gain").value = db;
+  $("gain").style.setProperty("--fill", ((db + 24) / 48 * 100) + "%");
+  $("gain").setAttribute("aria-valuetext", fmt(db) + " dB");
+}
+function setSwitch(el, on, disabled) { el.setAttribute("aria-checked", on ? "true" : "false"); el.disabled = !!disabled; }
+
+function render(s) {
+  state = s;
+  $("headline").textContent = s.headline;
+  const pill = $("pill"); pill.textContent = s.pill; pill.className = "pill " + s.pill_level; pill.title = s.pill;
+  const go = $("go");
+  const on = s.want_running;
+  go.textContent = on ? "Stop" : "Start";
+  go.className = on ? "btn" : "btn primary";
+  if (!dragging) setGainView(s.gain_db);
+  setSwitch($("loud"), s.loud_mode);
+  setSwitch($("excl"), s.exclusive);
+  $("startupRow").setAttribute("aria-disabled", s.startup_available ? "false" : "true");
+  setSwitch($("startup"), s.startup_on, !s.startup_available);
+  $("startup").title = s.startup_available ? "" : "Only the built Loud.exe can start with Windows";
+
+  // Plays on, with the Windows volume when it is below 100 % (it caps the result)
+  const plays = $("plays");
+  const low = s.volume !== null && s.volume < 0.995;
+  plays.title = s.plays_on;
+  plays.innerHTML = "";
+  plays.append(document.createTextNode(s.plays_on));
+  if (low) {
+    const w = document.createElement("span"); w.className = "warnline";
+    w.textContent = `, Windows volume ${Math.round(s.volume * 100)} % `;
+    const b = document.createElement("button"); b.className = "link"; b.textContent = "Set to 100 %";
+    b.onclick = () => api.max_volume();
+    plays.append(w, b);
+  }
+
+  // Listens on: a choice while stopped, plain text while running
+  const listens = $("listens");
+  const sig = JSON.stringify([s.source, s.sources, s.source_locked]);
+  if (sig !== lastSel) {
+    lastSel = sig; listens.innerHTML = "";
+    const name = (s.sources.find(o => o.id === s.source) || {}).name;
+    if (!s.sources.length) {
+      listens.textContent = "No second output yet";
+    } else if (s.source_locked || s.sources.length === 1) {
+      listens.textContent = name || "";
+      listens.title = name || "";
+    } else {
+      const sel = document.createElement("select");
+      sel.setAttribute("aria-label", "Output Loud listens on");
+      for (const o of s.sources) { const op = new Option(o.name, o.id, false, o.id === s.source); sel.add(op); }
+      sel.onchange = () => api.set_source(sel.value);
+      listens.append(sel);
+    }
+  }
+  if (s.phase === "needs_device") {
+    $("aftLabel").textContent = "Fix";
+    const a = $("after"); a.innerHTML = "";
+    const b = document.createElement("button"); b.className = "link"; b.textContent = "Get the free VB-Cable";
+    b.onclick = () => api.open_cable_page();
+    a.append(b);
+  } else {
+    $("aftLabel").textContent = "Afterwards";
+    $("after").textContent = s.afterwards; $("after").title = s.afterwards;
+  }
+
+  const empty = $("empty");
+  const msg = {
+    off: ["Press Start to boost Spotify", "Loud sends Spotify to your silent output, boosts it and plays it here. Stop puts it back."],
+    needs_device: ["Loud needs a second output", "Spotify has to play somewhere you don't listen. Plug in a monitor with audio, or install VB-Cable and restart the PC."],
+    reconnecting: ["Reconnecting", "Loud tries again every 2 seconds."],
+    waiting: ["Waiting for Spotify", "Open Spotify and play a song."],
+  }[s.phase];
+  const showEmpty = !!msg || !s.wave.length;
+  empty.style.display = showEmpty ? "grid" : "none";
+  if (showEmpty) {
+    const [h, p] = msg || ["Ready", "Play something in Spotify."];
+    empty.innerHTML = ""; const d = document.createElement("div"); const b = document.createElement("b");
+    b.textContent = h; d.append(b, document.createTextNode(p)); empty.append(d);
+  }
+  drawWave(showEmpty ? [] : s.wave);
+}
+
+const COLS = 220;
+function drawWave(wave) {
+  const cv = $("wave"), cs = getComputedStyle(document.documentElement);
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const acc = cs.getPropertyValue("--accent").trim(), held = cs.getPropertyValue("--held").trim(), ceil = cs.getPropertyValue("--ceil").trim();
+  const top = 34, bottom = 14, mid = top + (H - top - bottom) / 2, amp = (H - top - bottom) / 2;
+  const bw = (W - 28) / COLS, start = COLS - wave.length;
+  for (let i = 0; i < wave.length; i++) {
+    const [level, isHeld] = wave[i];        // loudness 0..1 on a dB scale; 1 = the ceiling
+    if (level < 0.02) continue;             // silence: draw nothing
+    const h = Math.max(1, Math.min(level, 1) * amp), x = 14 + (start + i) * bw, w = Math.max(1, bw - 1.2);
+    g.globalAlpha = 0.9; g.fillStyle = acc; g.fillRect(x, mid - h, w, h * 2);
+    if (isHeld) { g.globalAlpha = 1; g.fillStyle = held; g.fillRect(x, mid - amp, w, 5); g.fillRect(x, mid + amp - 5, w, 5); }
+  }
+  g.globalAlpha = 1; g.strokeStyle = ceil; g.setLineDash([5, 5]); g.lineWidth = 1;
+  for (const y of [mid - amp, mid + amp]) { g.beginPath(); g.moveTo(10, Math.round(y) + .5); g.lineTo(W - 10, Math.round(y) + .5); g.stroke(); }
+}
+
+async function poll() {
+  try { render(await api.snapshot()); } catch (e) { console.error(e); }
+  setTimeout(poll, 66);
+}
+
+function wire() {
+  $("go").onclick = () => (state && state.want_running ? api.stop() : api.start()).then(render);
+  const gain = $("gain");
+  gain.addEventListener("input", () => { dragging = true; const v = parseFloat(gain.value); setGainView(v); api.set_gain(v); });
+  gain.addEventListener("change", () => { dragging = false; });
+  gain.addEventListener("pointerup", () => { dragging = false; });
+  gain.addEventListener("wheel", e => { e.preventDefault(); const v = Math.max(-24, Math.min(24, parseFloat(gain.value) + (e.deltaY < 0 ? 0.5 : -0.5))); setGainView(v); api.set_gain(v); }, { passive: false });
+  $("num").ondblclick = () => api.set_gain(0).then(() => setGainView(0));
+  for (const [id, fn] of [["loud", "set_loud_mode"], ["excl", "set_exclusive"], ["startup", "set_startup"]]) {
+    $(id).onclick = () => { const on = $(id).getAttribute("aria-checked") !== "true"; setSwitch($(id), on); api[fn](on); };
+  }
+  window.addEventListener("resize", () => state && drawWave(state.wave));
+}
+
+function boot() { api = window.pywebview.api; wire(); poll(); }
+if (window.pywebview && window.pywebview.api) boot(); else window.addEventListener("pywebviewready", boot);
+// Demo / preview without Python: ?demo renders a sample state (screenshots only).
+if (location.search.includes("demo")) {
+  const wave = []; let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 220; i++) { const beat = Math.pow(Math.max(0, Math.sin(i / 220 * Math.PI * 22)), 3); const v = Math.min(1.35, .32 + .55 * rnd() * (.6 + beat) + .25 * beat); wave.push([Math.min(v, 1) * 0.85, v > 1]); }
+  window.addEventListener("DOMContentLoaded", () => render({ phase: "boosting", headline: "Boosting Spotify", pill: "Spotify sent to 6 - 25G3ZM", pill_level: "ok",
+    running: true, want_running: true, gain_db: 9, loud_mode: false, exclusive: false, startup_available: true, startup_on: true,
+    plays_on: "Speakers (Realtek(R) Audio)", source: "m", sources: [{ id: "m", name: "6 - 25G3ZM (AMD High Definition Audio Device)" }],
+    source_locked: true, afterwards: "Spotify goes back to Speakers", volume: 1, wave }));
+}
+</script>
+</body></html>

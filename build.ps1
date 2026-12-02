@@ -1,12 +1,12 @@
 <#
- Builds Loud and publishes a single Loud.exe to .\dist (PyInstaller, no Python needed on the target PC).
+ Builds Loud into one standalone Loud.exe in the app folder ..\Loud (PyInstaller, no Python needed on the PC).
    .\build.ps1                      uses .venv if it exists, else the python on PATH
    .\build.ps1 -Python python       uses the python on PATH (what CI does)
 #>
 [CmdletBinding()]
 param(
     [string]$Python,
-    [string]$Output = (Join-Path $PSScriptRoot 'dist')
+    [string]$Output = (Join-Path (Split-Path $PSScriptRoot -Parent) 'Loud')
 )
 $ErrorActionPreference = 'Stop'
 $env:PIP_DISABLE_PIP_VERSION_CHECK = '1'
@@ -27,10 +27,15 @@ if (-not $Python) {
 
 Invoke-Native { & $Python -m pip install --quiet -r (Join-Path $PSScriptRoot 'requirements.txt') pyinstaller } 'Installing the build requirements'
 
-if (Test-Path $Output) { Remove-Item $Output -Recurse -Force }
 $work = Join-Path $PSScriptRoot 'build'
+$staging = Join-Path $work 'out'
 Invoke-Native {
-    & $Python -m PyInstaller --noconfirm --onefile --windowed --name Loud --distpath $Output --workpath $work --specpath $work `
-        --paths $PSScriptRoot --exclude-module matplotlib --exclude-module scipy --exclude-module pandas (Join-Path $PSScriptRoot 'launch.py')
+    & $Python -m PyInstaller --noconfirm --onefile --windowed --name Loud --distpath $staging --workpath $work --specpath $work `
+        --paths $PSScriptRoot --icon (Join-Path $PSScriptRoot 'loud\ui\loud.ico') `
+        --add-data "$(Join-Path $PSScriptRoot 'loud\ui');loud\ui" --collect-all webview `
+        --exclude-module tkinter --exclude-module matplotlib --exclude-module scipy --exclude-module pandas (Join-Path $PSScriptRoot 'launch.py')
 } 'PyInstaller'
-Write-Host "Published to $Output"
+# The app folder holds Loud.exe and nothing else.
+New-Item -ItemType Directory -Force $Output | Out-Null
+Copy-Item (Join-Path $staging 'Loud.exe') (Join-Path $Output 'Loud.exe') -Force
+Write-Host "Built $(Join-Path $Output 'Loud.exe')"

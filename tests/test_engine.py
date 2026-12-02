@@ -153,5 +153,34 @@ class EngineTests(unittest.TestCase):
         self.assertIn("something odd", str(ctx.exception))
 
 
+class MetersTests(unittest.TestCase):
+    def test_wave_columns_show_loudness_on_a_db_scale_and_mark_real_limiting(self):
+        from loud.engine import Meters, WAVE_COLUMNS, WAVE_SECONDS
+        m = Meters(rate=RATE)
+        col = int(RATE * WAVE_SECONDS / WAVE_COLUMNS)
+        m.feed((0.5 ** 2) * 2 * col, col, 0.2)          # RMS 0.5 = -6 dBFS, limiter barely working
+        m.feed(0.0, col, 0.0)                           # silence
+        m.feed((1.0 ** 2) * 2 * col, col, 3.0)          # full scale, limiter holding 3 dB
+        (a, held_a), (b, held_b), (c, held_c) = m.wave()
+        self.assertAlmostEqual(a, 30 / 36, places=2)
+        self.assertEqual(b, 0.0)
+        self.assertEqual(c, 1.0)
+        self.assertEqual((held_a, held_b, held_c), (False, False, True))
+
+    def test_wave_keeps_only_the_last_columns(self):
+        from loud.engine import Meters, WAVE_COLUMNS
+        m = Meters(rate=RATE)
+        for _ in range(WAVE_COLUMNS * 2):
+            m.feed(1.0, RATE, 0.0)
+        self.assertEqual(len(m.wave()), WAVE_COLUMNS)
+
+    def test_running_engine_fills_the_wave_and_flags_limiting(self):
+        render = FakeRender()
+        engine = run_engine(FakeCapture(amp=0.5), render, 24.0, 2.0)
+        wave = engine.meters.wave()
+        self.assertGreater(len(wave), 30)
+        self.assertTrue(any(held for _, held in wave))
+        self.assertTrue(all(0.0 <= level <= 1.0 for level, _ in wave))
+
 if __name__ == "__main__":
     unittest.main()

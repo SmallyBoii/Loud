@@ -1,5 +1,7 @@
 import unittest
 
+from numpy.lib.stride_tricks import sliding_window_view
+
 import numpy as np
 
 from loud.dsp import GainStage, Limiter, db_to_lin, soft_clip
@@ -91,6 +93,19 @@ class SoftClipTests(unittest.TestCase):
         clipped = Limiter(RATE).process(soft_clip(driven))[0]
         rms = lambda x: float(np.sqrt(np.mean(x[RATE // 2:] ** 2)))
         self.assertGreater(rms(clipped), rms(limited))
+
+
+class SlidingMinTests(unittest.TestCase):
+    def test_matches_the_plain_window_minimum(self):
+        from loud.dsp import sliding_min
+        rng = np.random.default_rng(1)
+        for n, w in ((1, 1), (5, 5), (10, 3), (577, 577), (2000, 577), (1921, 7), (100, 1)):
+            x = rng.random(n).astype(np.float32)
+            np.testing.assert_array_equal(sliding_min(x, w), sliding_window_view(x, w).min(axis=1))
+
+    def test_too_short_gives_nothing(self):
+        from loud.dsp import sliding_min
+        self.assertEqual(len(sliding_min(np.ones(3, dtype=np.float32), 4)), 0)
 
 
 if __name__ == "__main__":
