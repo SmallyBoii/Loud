@@ -67,7 +67,7 @@
 
   .row { display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; }
   .card { background: var(--layer); border: 1px solid var(--stroke); border-radius: 8px; padding: 12px 16px; font-size: 13px; min-width: 0; }
-  .card dl { margin: 0; display: grid; grid-template-columns: 78px minmax(0, 1fr); row-gap: 6px; align-items: center; }
+  .card dl { margin: 0; display: grid; grid-template-columns: 112px minmax(0, 1fr); row-gap: 6px; align-items: center; }
   .card dt { color: var(--dim); }
   .card dd { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .card select { width: 100%; background: var(--layer2); border: 1px solid var(--stroke); border-radius: 4px; padding: 2px 6px; }
@@ -109,13 +109,13 @@
 
   <div class="row">
     <div class="card"><dl>
-      <dt>Plays on</dt><dd id="plays" title=""></dd>
-      <dt>Listens on</dt><dd id="listens"></dd>
+      <dt>You hear it on</dt><dd id="plays" title=""></dd>
+      <dt title="A silent output Spotify plays into, so Loud can pick it up">Spotify detours via</dt><dd id="listens"></dd>
       <dt id="aftLabel">Afterwards</dt><dd id="after"></dd>
     </dl></div>
     <div class="card">
       <div class="t"><span>Loud mode, louder with some distortion</span><button class="tg" id="loud" role="switch" aria-checked="false" aria-label="Loud mode"></button></div>
-      <div class="t"><span>Bypass Windows effects</span><button class="tg" id="excl" role="switch" aria-checked="false" aria-label="Bypass Windows effects (other apps go silent on the output)"></button></div>
+      <div class="t"><span>Bypass Windows effects (mutes other apps)</span><button class="tg" id="excl" role="switch" aria-checked="false" aria-label="Bypass Windows effects (other apps go silent on the output)"></button></div>
       <div class="t" id="startupRow"><span>Start with Windows</span><button class="tg" id="startup" role="switch" aria-checked="false" aria-label="Start with Windows"></button></div>
     </div>
   </div>
@@ -156,7 +156,7 @@ function render(s) {
   const low = s.volume !== null && s.volume < 0.995;
   plays.title = s.plays_on;
   plays.innerHTML = "";
-  plays.append(document.createTextNode(s.plays_on));
+  plays.append(document.createTextNode(s.plays_on + (s.exclusive ? ", on its own" : ", with everything else")));
   if (low) {
     const w = document.createElement("span"); w.className = "warnline";
     w.textContent = `, Windows volume ${Math.round(s.volume * 100)} % `;
@@ -178,7 +178,7 @@ function render(s) {
       listens.title = name || "";
     } else {
       const sel = document.createElement("select");
-      sel.setAttribute("aria-label", "Output Loud listens on");
+      sel.setAttribute("aria-label", "Silent output Spotify detours via");
       for (const o of s.sources) { const op = new Option(o.name, o.id, false, o.id === s.source); sel.add(op); }
       sel.onchange = () => api.set_source(sel.value);
       listens.append(sel);
@@ -197,7 +197,7 @@ function render(s) {
 
   const empty = $("empty");
   const msg = {
-    off: ["Press Start to boost Spotify", "Loud sends Spotify to your silent output, boosts it and plays it here. Stop puts it back."],
+    off: ["Press Start to boost Spotify", "Loud boosts Spotify and plays it on your speakers with everything else. Stop puts Spotify back as it was."],
     needs_device: ["Loud needs a second output", "Spotify has to play somewhere you don't listen. Plug in a monitor with audio, or install VB-Cable and restart the PC."],
     reconnecting: ["Reconnecting", "Loud tries again every 2 seconds."],
     waiting: ["Waiting for Spotify", "Open Spotify and play a song."],
