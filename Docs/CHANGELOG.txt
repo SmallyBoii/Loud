@@ -1,0 +1,85 @@
+Changelog
+=========
+
+2.0.0
+-----
+
+Routing that puts itself back.
+    Until now you had to send Spotify to the silent output by hand in the Volume mixer, and it stayed there:
+    with Loud closed, Spotify was silent until you changed it back. Loud now sends Spotify there when you press
+    Start and puts it back when you press Stop or close the window. Windows remembers an app's output by its
+    exe path, even after the app is closed, so a small note (route.json) and a hidden copy of Loud
+    (--restore-route) finish the job if Spotify was closed first or Loud crashed.
+
+No setup with two outputs.
+    Loud picks the output that is not your Windows default as the detour, follows the default if you change
+    it, and reconnects every 2 seconds when a device drops instead of stopping. Your default output is never
+    changed.
+
+A new window.
+    The old tkinter window was replaced by a WebView2 window: a live picture of the last 6 seconds with the
+    limiter's ceiling and where it held the sound down, plain labels for where you hear it ("on your speakers,
+    with everything else") and where Spotify detours, a dark or light title bar that follows Windows, a new
+    icon, and the window's size and place remembered.
+
+Dense mode replaces Loud mode.
+    Loud mode got its extra loudness by rounding off peaks, which is distortion. Dense mode splits the sound into
+    three bands, compresses each slowly on its own and adds a gentle presence lift. Measured on generated
+    signals: about 4 dB louder than clean on a loud master, 4 to 8 dB on quieter material, under 0.2 %
+    distortion. It adds about 8 ms of delay, always, so switching it never changes the delay or clicks.
+
+One file, no installer.
+    The release is Loud.exe on its own (and a zip with the docs). The installer, uninstaller and .bat files
+    are gone: double-click the exe to run it, delete it and %APPDATA%\Loud to remove it. Start with Windows is
+    a switch in the window.
+
+Smaller changes.
+    The limiter is about twice as fast (O(n) sliding minimum, vectorised release). Fixed a race where closing
+    Loud could send Spotify to the detour again a moment later. The docs are plain text.
+
+
+1.4.0
+-----
+
+A proper installer and release zip.
+    The release became a zip with an installer, an uninstaller, the license and third-party notices, because a
+    bare Loud.exe gave a first-time user no clean way to remove it. (Replaced again in 2.0.0 by a single exe
+    that needs no installing.)
+
+A checksum for every release.
+    Loud-<version>.zip.sha256 with an LF line ending, so sha256sum -c works as well as Get-FileHash.
+
+The workflow follows least privilege.
+    Read-only token, every action pinned to a full commit hash, tests before packaging, and a separate release
+    job that only uploads what the build job made.
+
+
+1.3.0
+-----
+
+The boost slider jumps to where you click.
+    Before, clicking the bar did nothing and only dragging the handle worked.
+
+
+1.2.0
+-----
+
+A landscape window.
+    Two columns instead of one tall column, so it fits small and scaled screens.
+
+
+1.1.0
+-----
+
+Loud mode.
+    An optional switch that rounded off peaks for more volume at the cost of quality, because the clean
+    limiter cannot go past the speakers' maximum level.
+
+Start Loud when Windows starts.
+    Through the per-user Run key.
+
+
+1.0.0
+-----
+
+First public release.

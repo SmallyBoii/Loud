@@ -1,0 +1,48 @@
+Decisions
+=========
+
+1. Two outputs, not one.
+   Loud needs Spotify on a second, silent output. Capturing only Spotify from the speakers (process loopback)
+   would work, but Spotify would then also be heard unboosted, and muting it or setting its mixer volume to 0
+   also silences what process loopback captures (tested on Windows 11). Trade-off: a PC with one output needs
+   VB-Cable.
+
+2. Loud routes Spotify itself, through an internal Windows interface.
+   Setting the route by hand was the main complaint: it never changed back. IAudioPolicyConfigFactory is what the
+   Volume mixer uses, but it is not documented. Trade-off: a Windows update could break it; Loud then shows that
+   Spotify is not on the detour and the mixer still works by hand.
+
+3. A note on disk and a hidden helper for the restore.
+   Windows keeps an app's route by exe path across restarts, and only a running Spotify accepts a new route. So
+   if Spotify is closed when Loud stops, the restore has to wait. The note is written before anything is changed,
+   so even a crash cannot lose it. Trade-off: a hidden Loud.exe may wait in the background until Spotify starts
+   again; it uses no audio and quits when its job is done or Loud is opened.
+
+4. The Windows default output is never changed.
+   Changing it would move every other app too, which is what the user did by hand before and disliked.
+
+5. A WebView2 window instead of tkinter.
+   tkinter could not reach the look that was asked for (real type, a live waveform, light and dark). WebView2 is
+   part of Windows 11. Trade-off: a bigger exe (pythonnet and pywebview) and a dependency on the WebView2
+   Runtime, which up-to-date Windows 10 also has.
+
+6. Dense mode instead of soft clipping.
+   Loud mode rounded off peaks: louder, but audibly distorted. Dense mode gets most of that loudness by slow
+   three-band compression, which does not create new harmonics. Trade-off: about 8 ms more delay and about 8 %
+   of one CPU core at 48 kHz, and on an already-loud song at high boost it adds almost nothing.
+
+7. Dense mode always runs.
+   Running it only when switched on would change the delay when switching and click. It runs all the time and
+   crossfades to the equally delayed original when off; the filtering is skipped while fully off.
+
+8. Linear-phase filters that add back up exactly.
+   The high band is the original minus the two lower ones, so with no compression the three bands sum to a pure
+   delay (tested to 1e-12). Trade-off: a fixed latency instead of the near-zero latency of minimum-phase filters.
+
+9. One exe, no installer.
+   An installer, an uninstaller and their scripts were more to trust and more to go wrong than the app itself.
+   The exe runs from anywhere; Start with Windows is a switch; removing it is deleting two things.
+
+10. No network code.
+    Nothing is checked for updates or reported. The only link Loud opens is the fixed VB-Cable page, and only
+    when the button is pressed.

@@ -1,0 +1,77 @@
+Third-party notices
+===================
+
+Loud itself is released under the MIT license (LICENSE). Loud.exe is built with PyInstaller and contains the
+programs and libraries below, unmodified. Each keeps its own license; the texts are in this folder.
+
+    CPython 3.14 (runtime and standard library)
+        PSF-2.0                                   Python-PSF-2.0.txt
+        https://www.python.org
+
+    NumPy 2.5.5, with the libraries its wheel bundles (OpenBLAS and others)
+        BSD-3-Clause and others, all listed       NumPy-BSD-3-Clause-and-bundled-libraries.txt
+        https://github.com/numpy/numpy
+
+    pywebview 6.2.1 (the window)
+        BSD-3-Clause                              pywebview-BSD-3-Clause.txt
+        https://github.com/r0x0r/pywebview
+
+    Microsoft WebView2 SDK 1.0.3856.49 (Microsoft.Web.WebView2.Core.dll, .WinForms.dll, WebView2Loader.dll),
+    shipped inside pywebview
+        BSD-style Microsoft license               Microsoft-WebView2-SDK.txt
+        https://www.nuget.org/packages/Microsoft.Web.WebView2
+
+    pythonnet 3.2.1 (Python.Runtime.dll, the bridge to .NET used by pywebview)
+        MIT                                       pythonnet-MIT.txt
+        https://github.com/pythonnet/pythonnet
+
+    clr_loader 0.3.1
+        MIT                                       clr_loader-MIT.txt
+        https://github.com/pythonnet/clr-loader
+
+    cffi 2.1.1
+        MIT-0                                     cffi-MIT-0.txt
+        https://github.com/python-cffi/cffi
+
+    pycparser 3.12
+        BSD-3-Clause                              pycparser-BSD-3-Clause.txt
+        https://github.com/eliben/pycparser
+
+    bottle 0.13.5
+        MIT                                       bottle-MIT.txt
+        https://bottlepy.org
+
+    proxy_tools 0.1.0
+        MIT (declared in its metadata)            proxy_tools-MIT.txt
+        http://github.com/jtushman/proxy_tools
+
+    typing_extensions 4.16.0
+        PSF-2.0                                   typing_extensions-PSF-2.0.txt
+        https://github.com/python/typing_extensions
+
+    Also included by the build (pulled in by PyInstaller's hooks for pywebview): altgraph 0.17.5 (MIT,
+    altgraph-MIT.txt), packaging 26.4 (BSD-2-Clause, chosen from Apache-2.0 OR BSD-2-Clause,
+    packaging-BSD-2-Clause.txt), pefile 2024.8.26 (MIT, pefile-MIT.txt), pywin32-ctypes 0.2.3
+    (BSD-3-Clause, pywin32-ctypes-BSD-3-Clause.txt)
+
+    PyInstaller 6.22.3 bootloader
+        GPL-2.0 with the bootloader exception     PyInstaller-GPL-2.0-with-bootloader-exception.txt
+        (programs built with it may use any license)
+        https://github.com/pyinstaller/pyinstaller
+
+    Microsoft Visual C++ runtime (vcruntime140 and others, as shipped with Python and NumPy)
+        Microsoft redistributable terms
+        https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files
+
+Versions are those of the 2.0.0 release build. A build from source uses whatever versions pip installs.
+
+
+Not bundled
+-----------
+
+  - Microsoft Edge WebView2 Runtime: part of Windows 11 and of up-to-date Windows 10. Loud uses the copy
+    Windows has and does not include or install it.
+  - .NET Framework 4.x: part of Windows, used by pythonnet.
+  - VB-Cable (https://vb-audio.com/Cable/, by VB-Audio): a virtual audio device a PC with one output can use as
+    the silent detour. A separate download under its own terms. Loud only opens the publisher's page.
+  - Spotify is a trademark of its owner. Loud is not affiliated with or endorsed by Spotify or VB-Audio.

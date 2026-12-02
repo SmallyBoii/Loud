@@ -34,7 +34,7 @@ class Deps:
 
 
 def short_name(name):
-    """'6 - 25G3ZM (AMD High Definition Audio Device)' -> '6 - 25G3ZM'."""
+    """'2 - Desk Monitor (AMD High Definition Audio Device)' -> '2 - Desk Monitor'."""
     return name.split(" (", 1)[0] if name else name
 
 

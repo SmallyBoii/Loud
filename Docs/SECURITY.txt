@@ -1,0 +1,15 @@
+Security policy
+===============
+
+Please report security problems privately through GitHub: open the Security tab of this repository and choose
+"Report a vulnerability" (a private advisory). Do not post details in a public issue.
+
+Loud runs as your normal user, never asks for administrator rights and has no network code. The most useful
+reports are about:
+
+  - what the window's page can make Loud do (loud\webapp.py, the Api class is everything it can call),
+  - the hidden restore helper (Loud.exe --restore-route, loud\helper.py),
+  - the per-app routing calls (loud\routing.py),
+  - the release files and the workflow in .github\workflows.
+
+I will answer as soon as I can.

@@ -1,0 +1,68 @@
+Architecture
+============
+
+How the sound flows
+-------------------
+
+    Spotify --(per-app routing, loud\routing.py)--> silent detour device
+    silent detour --(WASAPI loopback capture, loud\wasapi.py)--> Loud
+    Loud: gain (-24..+24 dB, 1.5 s fade-in) -> Dense mode (loud\dense.py) -> look-ahead limiter (-0.3 dBFS)
+          -> your speakers (WASAPI shared mode, or exclusive with "Bypass Windows effects")
+    other apps ---------------------------------------------------------------> your speakers
+
+The real-time loop is loud\engine.py. Capture and render each run on their own WASAPI client; a small ring
+buffer between them absorbs jitter. One loop step: read what was captured, gain, Dense mode, limiter, write.
+Meters keep the last 6 seconds of loudness (RMS on a -36..0 dB scale) and whether the limiter held each column
+down by 0.5 dB or more; that is the picture in the window.
+
+Dense mode always runs. With the switch off it returns the original, delayed by the same 8 ms, so turning it on
+or off is a 0.15 s crossfade between two signals that line up, never a jump in delay.
+
+
+Threads
+-------
+
+  - Main thread (STA): the WinForms message loop that hosts WebView2 (pywebview).
+  - Worker thread (MTA, one thread, loud\webapp.py Worker): owns the Controller and every COM object (devices,
+    routing). Every call from the page and the 10 Hz tick runs here, one at a time, so the Controller needs no
+    locking against itself.
+  - Tick thread: every 0.1 s hands the Controller's tick to the worker thread.
+  - Engine thread: the real-time loop.
+  - Hotkey thread: RegisterHotKey and a message loop for Ctrl+Alt+PgUp, PgDn and 0.
+
+
+App logic
+---------
+
+loud\controller.py has no UI and takes everything that touches Windows as parameters (the Deps dataclass:
+listing devices, the default output, making an engine, Spotify's state, settings, the route keeper, the speaker
+volume, start with Windows, the clock, the log). The tests run it against fakes.
+
+States: off, needs_device (no detour available), waiting (for Spotify), ready, boosting, reconnecting. The tick
+(10 Hz) reopens devices after 2 s when they failed, follows a changed default output, and asks the route keeper
+to keep Spotify on the detour. After close() the tick does nothing, so a late tick can never send Spotify back to
+the detour.
+
+
+Routing and putting it back
+---------------------------
+
+loud\routing.py calls the internal IAudioPolicyConfigFactory (the interface the Volume mixer uses) to set or read
+the output of one process. Only the Spotify process that owns the audio session accepts it; the others are tried
+and skipped.
+
+loud\routekeeper.py remembers Spotify's output before Loud changed it, writes it to %APPDATA%\Loud\route.json
+before changing anything, and clears that note only after it has put the output back. Windows keeps the route
+by exe path, so if Spotify is closed when Loud stops, the restore is owed: Loud starts itself hidden with
+--restore-route (loud\helper.py), which waits for Spotify to start, puts the output back and quits. It also quits
+when Loud is opened again (Loud's mutex Local\Loud.App exists), because Loud then finishes the restore itself.
+At start, Loud first finishes any restore left over from a crash.
+
+
+The window
+----------
+
+loud\webapp.py opens loud\ui\index.html in WebView2 (private mode, nothing loaded from the internet). The page
+polls snapshot() about 15 times a second and calls the Api methods; it never gets device handles or file paths, only
+plain values. The page draws the waveform on a canvas and follows prefers-color-scheme; the title bar colour is
+set with DwmSetWindowAttribute.

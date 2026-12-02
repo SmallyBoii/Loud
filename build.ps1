@@ -25,7 +25,7 @@ if (-not $Python) {
     $Python = if (Test-Path $venv) { $venv } else { 'python' }
 }
 
-Invoke-Native { & $Python -m pip install --quiet -r (Join-Path $PSScriptRoot 'requirements.txt') pyinstaller } 'Installing the build requirements'
+Invoke-Native { & $Python -m pip install --quiet -r (Join-Path $PSScriptRoot 'requirements.txt') pyinstaller==6.22.3 } 'Installing the build requirements'
 
 $work = Join-Path $PSScriptRoot 'build'
 $staging = Join-Path $work 'out'

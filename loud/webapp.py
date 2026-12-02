@@ -19,6 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from ctypes import byref, wintypes
 
 from . import devices as device_pick, helper, routing, spotify, startup, wasapi
+from . import __version__
 from .config import DATA_DIR, LOG_PATH, ROUTE_MARKER_PATH, SETTINGS_PATH
 from .controller import Controller, Deps
 from .engine import Engine
@@ -226,6 +227,7 @@ def main():
 
     os.makedirs(DATA_DIR, exist_ok=True)
     logging.basicConfig(filename=LOG_PATH, level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    log.info("Loud %s", __version__)
     _mutex, already = helper.hold_mutex(helper.APP_MUTEX)
     if already:
         bring_existing_window_forward()

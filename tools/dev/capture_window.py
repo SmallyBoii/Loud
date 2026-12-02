@@ -31,7 +31,7 @@ def write_png(path, rgb):
                 + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
 
 
-def capture(title, path):
+def capture(title, path, skip_title_bar=False):
     ctypes.windll.shcore.SetProcessDpiAwareness(2)
     user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
     hwnd = user32.FindWindowW(None, title)
@@ -53,6 +53,11 @@ def capture(title, path):
     buf = ctypes.create_string_buffer(fw * fh * 4)
     gdi32.GetDIBits(mem, bmp, 0, fh, buf, ctypes.byref(info), 0)
     img = np.frombuffer(buf, dtype=np.uint8).reshape(fh, fw, 4)[oy:oy + h, ox:ox + w, 2::-1]
+    if skip_title_bar:
+        client = wintypes.POINT(0, 0)
+        user32.ClientToScreen(hwnd, ctypes.byref(client))
+        img = img[client.y - rect.top:]
+        h = len(img)
     write_png(path, np.ascontiguousarray(img))
     gdi32.DeleteObject(bmp)
     gdi32.DeleteDC(mem)

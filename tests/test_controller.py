@@ -5,7 +5,7 @@ from loud.controller import Controller, Deps, short_name
 from loud.spotify import SpotifyState
 
 SPK, MON, CABLE = "spk", "mon", "cable"
-DEVICES = [(SPK, "Speakers (Realtek Audio)"), (MON, "6 - 25G3ZM (AMD High Definition Audio Device)")]
+DEVICES = [(SPK, "Speakers (Realtek Audio)"), (MON, "2 - Desk Monitor (AMD High Definition Audio Device)")]
 
 
 class FakeMeters:
@@ -122,7 +122,7 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(w.keeper.engaged, [MON])
         snap = c.snapshot()
         self.assertEqual(snap["headline"], "Boosting Spotify")
-        self.assertEqual(snap["pill"], "Spotify sent to 6 - 25G3ZM")
+        self.assertEqual(snap["pill"], "Spotify sent to 2 - Desk Monitor")
         self.assertTrue(w.settings["autostart"])
 
     def test_stop_puts_spotify_back_and_clears_autostart(self):
@@ -293,7 +293,7 @@ class ControllerTests(unittest.TestCase):
         self.assertTrue(w2.engines[-1].dense)
 
     def test_short_name(self):
-        self.assertEqual(short_name("6 - 25G3ZM (AMD High Definition Audio Device)"), "6 - 25G3ZM")
+        self.assertEqual(short_name("2 - Desk Monitor (AMD High Definition Audio Device)"), "2 - Desk Monitor")
         self.assertEqual(short_name("Speakers"), "Speakers")
 
 

@@ -3,7 +3,7 @@ import unittest
 from loud.devices import choose, is_virtual
 
 SPEAKERS = ("spk", "Speakers (Realtek(R) Audio)")
-MONITOR = ("mon", "25G3ZM (AMD High Definition Audio Device)")
+MONITOR = ("mon", "Desk Monitor (AMD High Definition Audio Device)")
 CABLE = ("cab", "CABLE Input (VB-Audio Virtual Cable)")
 
 
