@@ -22,9 +22,11 @@ class PackageTests(unittest.TestCase):
         self.out = os.path.join(self.tmp, "release")
 
     def package(self, version):
+        # Mimic CI: Windows PowerShell started from a PowerShell 7 session inherits a PSModulePath without its own modules.
+        env = dict(os.environ, PSModulePath=os.path.join(self.tmp, "no-modules"))
         return subprocess.run([POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                                os.path.join(ROOT, "tools", "package.ps1"), "-Version", version,
-                               "-Exe", self.exe, "-Out", self.out], capture_output=True, text=True, timeout=120)
+                               "-Exe", self.exe, "-Out", self.out], capture_output=True, text=True, timeout=120, env=env)
 
     def test_release_files_and_zip_contents(self):
         result = self.package("9.9.9")

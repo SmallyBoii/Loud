@@ -21,7 +21,10 @@ if ($Version -notmatch '^[0-9A-Za-z][0-9A-Za-z.\-]*$') { throw "Unsafe version s
 if (-not (Test-Path $Exe)) { throw "$Exe not found. Run build.ps1 first." }
 
 function Write-Sha256([string]$Path) {
-    $hash = (Get-FileHash $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+    # .NET instead of Get-FileHash: a PowerShell 7 module path inherited by Windows PowerShell hides that cmdlet.
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $stream = [IO.File]::OpenRead($Path)
+    try { $hash = -join ($sha.ComputeHash($stream) | ForEach-Object { $_.ToString('x2') }) } finally { $stream.Dispose(); $sha.Dispose() }
     [IO.File]::WriteAllText("$Path.sha256", "$hash  $(Split-Path $Path -Leaf)`n")
     Write-Host "$hash  $(Split-Path $Path -Leaf)"
 }
