@@ -6,18 +6,16 @@ How the sound flows
 
     Spotify --(per-app routing, loud\routing.py)--> silent detour device
     silent detour --(WASAPI loopback capture, loud\wasapi.py)--> Loud
-    Loud: gain (-24..+24 dB, 1.5 s fade-in) -> Dense mode (loud\dense.py) -> look-ahead limiter (-0.3 dBFS)
-          -> your speakers (WASAPI shared mode, or exclusive with "Bypass Windows effects")
-    other apps ---------------------------------------------------------------> your speakers
+    Reelgain gain and Dense processing -> sample limiter -> playback
+    Other applications on the default output continue through shared mode.
 
-The real-time loop is loud\engine.py. Capture and render each run on their own WASAPI client; a small ring
-buffer between them absorbs jitter. One loop step: read what was captured, gain, Dense mode, limiter, write.
-Meters keep the last 6 seconds of loudness (RMS on a -36..0 dB scale) and whether the limiter held each column
-down by 0.5 dB or more; that is the picture in the window.
-
-Dense mode always runs. With the switch off it returns the original, delayed by the same 8 ms, so turning it on
-or off is a 0.15 s crossfade between two signals that line up, never a jump in delay.
-
+    The WASAPI worker supplies stereo float packets to native/module.cpp.
+    loud/dense.py selects loudfast on systems with AVX2 support and
+    loudcore otherwise. Both builds use native/audio.h. The processor
+    keeps its filter, gain, limiter and meter state between packets.
+    Clean and Dense paths share timing so the app can blend between them.
+    At 48 kHz the measured processor delay was 233 frames. Windows and
+    device buffering add further latency.
 
 Threads
 -------
@@ -53,16 +51,16 @@ and skipped.
 
 loud\routekeeper.py remembers Spotify's output before Loud changed it, writes it to %APPDATA%\Loud\route.json
 before changing anything, and clears that note only after it has put the output back. Windows keeps the route
-by exe path, so if Spotify is closed when Loud stops, the restore is owed: Loud starts itself hidden with
+by exe path, so if Spotify is closed when Reelgain stops, the restore is owed: Reelgain starts itself hidden with
 --restore-route (loud\helper.py), which waits for Spotify to start, puts the output back and quits. It also quits
-when Loud is opened again (Loud's mutex Local\Loud.App exists), because Loud then finishes the restore itself.
-At start, Loud first finishes any restore left over from a crash.
+when Reelgain is opened again (Reelgain's mutex Local\Loud.App exists), because Loud then finishes the restore itself.
+At start, Reelgain first finishes any restore left over from a crash.
 
 
 The window
 ----------
 
 loud\webapp.py opens loud\ui\index.html in WebView2 (private mode, nothing loaded from the internet). The page
-polls snapshot() about 15 times a second and calls the Api methods; it never gets device handles or file paths, only
+polls snapshot() about 15 times a second during playback, less often when idle or hidden, and calls the Api methods; it never gets device handles or file paths, only
 plain values. The page draws the waveform on a canvas and follows prefers-color-scheme; the title bar colour is
 set with DwmSetWindowAttribute.

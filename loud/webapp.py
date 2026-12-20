@@ -1,4 +1,4 @@
-"""Loud's window: the HTML page in loud/ui shown in a WebView2 window (pywebview), driven by the Controller.
+"""Reelgain's window: the HTML page in loud/ui shown in a WebView2 window (pywebview), driven by the Controller.
 
 Threads:
   main      the window (WinForms, STA). Never touches the audio code.
@@ -9,10 +9,12 @@ Threads:
 import ctypes
 import json
 import logging
+from logging.handlers import RotatingFileHandler
 import os
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 import winreg
 from concurrent.futures import ThreadPoolExecutor
@@ -27,8 +29,8 @@ from .routekeeper import MarkerFile, RouteKeeper
 
 log = logging.getLogger("loud")
 
-TITLE = "Loud"
-DEFAULT_SIZE = (920, 575)
+TITLE = "Reelgain"
+DEFAULT_SIZE = (1056, 689)
 MIN_SIZE = (760, 520)
 TICK_S = 0.1
 MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, WM_HOTKEY = 0x1, 0x2, 0x4000, 0x0312
@@ -37,24 +39,52 @@ HOTKEYS = {1: (0x21, 1.0), 2: (0x22, -1.0), 3: (0x30, 0)}     # PageUp, PageDown
 
 # ---- settings ---------------------------------------------------------------------------------------
 
-def load_settings():
+def load_settings(path=SETTINGS_PATH):
     try:
-        with open(SETTINGS_PATH, encoding="utf-8") as f:
-            data = json.load(f)
+        with open(path, encoding="utf-8") as f:
+            raw = f.read(65537)
+            data = json.loads(raw) if len(raw) <= 65536 else {}
         return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return {}
 
 
-def save_settings(data):
+def save_settings(data, path=SETTINGS_PATH):
     try:
-        os.makedirs(DATA_DIR, exist_ok=True)
-        tmp = SETTINGS_PATH + ".tmp"
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f)
-        os.replace(tmp, SETTINGS_PATH)
-    except OSError as e:
+            json.dump(data, f, allow_nan=False)
+        os.replace(tmp, path)
+        return True
+    except (OSError, ValueError) as e:
         log.warning("could not save settings: %s", e)
+        return False
+
+
+class SettingsWriter:
+    """Apply slider changes immediately, coalesce disk writes on the controller thread."""
+
+    def __init__(self, write, clock):
+        self.write, self.clock = write, clock
+        self.pending = None
+        self.last_run_choice = None
+        self.due = 0
+
+    def queue(self, data):
+        if self.pending is None:
+            self.due = self.clock() + 0.3
+        self.pending = data
+        if data.get("autostart") != self.last_run_choice:
+            self.last_run_choice = data.get("autostart")
+            self.flush(force=True)
+
+    def flush(self, force=False):
+        if self.pending is not None and (force or self.clock() >= self.due):
+            if self.write(self.pending):
+                self.pending = None
+            else:
+                self.due = self.clock() + 2.0
 
 
 # ---- Windows bits -----------------------------------------------------------------------------------
@@ -77,30 +107,45 @@ def dark_title_bar(hwnd, dark):
         pass
 
 
-def on_screen(rect):
-    """True if a saved [x, y, w, h] still overlaps the visible desktop by a usable amount."""
-    if not rect or len(rect) != 4:
-        return False
-    user32 = ctypes.windll.user32
-    left, top = user32.GetSystemMetrics(76), user32.GetSystemMetrics(77)        # SM_XVIRTUALSCREEN, SM_Y...
-    width, height = user32.GetSystemMetrics(78), user32.GetSystemMetrics(79)
-    x, y, w, h = rect
-    return (w >= MIN_SIZE[0] and h >= MIN_SIZE[1] and x + 120 > left and y >= top - 10
-            and x + w - 120 < left + width and y + 40 < top + height)
+def window_geometry(rect, metrics, dpi: int):
+    """Use logical pixels, as required by the WebView host, including at 200%."""
+    width, height, left, top, across, down = (
+        round(metrics(i) * 96 / max(96, dpi)) for i in (0, 1, 76, 77, 78, 79))
+    available = min(width * .94, height * .8 * 1.6)
+    scale = min(1.0, available / DEFAULT_SIZE[0], height * .8 / DEFAULT_SIZE[1])
+    initial = tuple(round(n * scale) for n in DEFAULT_SIZE)
+    minimum = tuple(min(a, b) for a, b in zip(MIN_SIZE, initial))
+    if rect:
+        x, y, w, h = rect
+        if (minimum[0] <= w <= across and minimum[1] <= h <= down and
+                x + 120 > left and y >= top - 10 and x + w - 120 < left + across and y + 40 < top + down):
+            return (x, y, w, h), minimum
+    return (None, None, *initial), minimum
 
 
-def spawn_restore_helper():
-    """Start a hidden `Loud --restore-route`: it waits for Spotify and puts it back on its normal output."""
+def spawn_restore_helper(popen=subprocess.Popen, env=os.environ):
+    """Start a hidden `Reelgain --restore-route`: it waits for Spotify and puts it back on its normal output."""
     if getattr(sys, "frozen", False):
         args = [sys.executable, "--restore-route"]
     else:
         args = [sys.executable, "-m", "loud", "--restore-route"]
     try:
-        subprocess.Popen(args, creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW,
-                         close_fds=True)
+        # A helper outlives the original one-file extraction directory.
+        popen(args, creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW,
+              env={**env, "PYINSTALLER_RESET_ENVIRONMENT": "1"}, close_fds=True)
         log.info("Spotify is closed; started the restore helper")
     except OSError as e:
         log.warning("could not start the restore helper: %s", e)
+
+
+def page_content(path):
+    # A self-contained page needs no local HTTP server or port.
+    with open(path, encoding="utf-8") as page:
+        html = page.read()
+    for asset in ("deck.css", "deck.js"):
+        with open(os.path.join(os.path.dirname(path), asset), encoding="utf-8") as source:
+            html = html.replace("/* " + asset + " */", source.read())
+    return html
 
 
 def ui_file():
@@ -118,14 +163,20 @@ class Api:
     def __init__(self, run):
         self._run = run     # run(fn) executes fn(controller) on the worker thread and returns its result
 
-    def snapshot(self):
-        return self._run(lambda c: c.snapshot())
+    def snapshot(self, history=False):
+        return self._run(lambda c: c.snapshot(bool(history)))
+
+    def set_finish(self, finish):
+        self._run(lambda c: c.set_finish(finish))
+
+    def set_motion(self, choice):
+        self._run(lambda c: c.set_motion(choice))
 
     def start(self):
-        return self._run(lambda c: (c.start(), c.snapshot())[1])
+        return self._run(lambda c: (c.start(), c.snapshot(False))[1])
 
     def stop(self):
-        return self._run(lambda c: (c.stop(), c.snapshot())[1])
+        return self._run(lambda c: (c.stop(), c.snapshot(False))[1])
 
     def set_gain(self, db):
         return self._run(lambda c: c.set_gain(float(db)))
@@ -153,14 +204,14 @@ class Worker:
     """Owns the Controller on one MTA thread."""
 
     def __init__(self):
+        self._settings = SettingsWriter(save_settings, time.monotonic)
         self._pool = ThreadPoolExecutor(max_workers=1, initializer=wasapi.init_com, thread_name_prefix="loud-worker")
         self._stop = threading.Event()
         self._ticking = True
         self.controller = self._pool.submit(self._make).result()
         threading.Thread(target=self._ticker, name="loud-tick", daemon=True).start()
 
-    @staticmethod
-    def _make():
+    def _make(self):
         keeper = None
         try:
             keeper = RouteKeeper(routing.PolicyConfig(), spotify.spotify_pids, MarkerFile(ROUTE_MARKER_PATH),
@@ -170,7 +221,7 @@ class Worker:
         deps = Deps(
             list_devices=wasapi.list_render_endpoints, default_output=wasapi.default_render_endpoint_id,
             make_engine=lambda src, out, excl, dense: Engine(src, out, exclusive=excl, dense=dense),
-            spotify_state=spotify.check, load_settings=load_settings, save_settings=save_settings, keeper=keeper,
+            spotify_state=spotify.check, load_settings=load_settings, save_settings=self._settings.queue, keeper=keeper,
             get_volume=wasapi.get_endpoint_volume, set_volume=wasapi.set_endpoint_volume, startup=startup,
             log=log.info)
         return Controller(deps)
@@ -180,12 +231,16 @@ class Worker:
             return None
         return self._pool.submit(fn, self.controller).result(timeout)
 
+    def _tick(self):
+        self._settings.flush()
+        self.controller.tick()
+
     def _ticker(self):
         while not self._stop.wait(TICK_S):
             if not self._ticking:
                 continue
             try:
-                self._pool.submit(lambda: self.controller.tick()).result(5.0)
+                self._pool.submit(self._tick).result(5.0)
             except Exception:
                 log.exception("tick failed")
 
@@ -194,7 +249,19 @@ class Worker:
 
     def shutdown(self):
         self._stop.set()
-        self._pool.shutdown(wait=True)
+        def finish():
+            try:
+                pending = self.controller.close()
+                self._settings.flush(force=True)
+                if self.controller.d.keeper:
+                    self.controller.d.keeper.close()
+                return pending
+            finally:
+                wasapi.release_com()
+        try:
+            return self._pool.submit(finish).result()
+        finally:
+            self._pool.shutdown(wait=True)
 
 
 def start_hotkeys(worker):
@@ -226,21 +293,41 @@ def main():
     import webview      # imported here so the restore helper never loads the window toolkit
 
     os.makedirs(DATA_DIR, exist_ok=True)
-    logging.basicConfig(filename=LOG_PATH, level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    log.info("Loud %s", __version__)
+    logging.basicConfig(handlers=[RotatingFileHandler(LOG_PATH, maxBytes=1_048_576,
+                                                    backupCount=2, encoding="utf-8")],
+                        level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    log.info("Reelgain %s", __version__)
     _mutex, already = helper.hold_mutex(helper.APP_MUTEX)
     if already:
         bring_existing_window_forward()
         return
 
     worker = Worker()
+    try:
+        _show(webview, worker)
+    finally:
+        _finish(worker, _mutex, helper.close_mutex, spawn_restore_helper)
+
+
+def _finish(worker, mutex, release, spawn):
+    # The helper yields to an open app. Drop our mutex before starting it.
+    try:
+        pending = worker.shutdown()
+    finally:
+        release(mutex)
+    if pending:
+        spawn()
+
+
+def _show(webview, worker):
     controller = worker.controller
     dark = windows_is_dark()
-    rect = controller.window if on_screen(controller.window) else None
-    x, y, w, h = rect if rect else (None, None, *DEFAULT_SIZE)
+    user32 = ctypes.windll.user32
+    (x, y, w, h), minimum = window_geometry(
+        controller.window, user32.GetSystemMetrics, user32.GetDpiForSystem())
     window = webview.create_window(
-        TITLE, url=ui_file(), js_api=Api(worker.run), width=w, height=h, x=x, y=y, min_size=MIN_SIZE,
-        resizable=True, background_color="#1d1f24" if dark else "#f3f3f3", text_select=False)
+        TITLE, html=page_content(ui_file()), js_api=Api(worker.run), width=w, height=h, x=x, y=y, min_size=minimum,
+        resizable=True, background_color="#401d26", text_select=False)
 
     def on_shown():
         try:
@@ -252,8 +339,7 @@ def main():
         worker.stop_ticking()
         try:
             worker.run(lambda c: c.remember_window(window.x, window.y, window.width, window.height))
-            if worker.run(lambda c: c.close()):
-                spawn_restore_helper()
+            worker.run(lambda c: c.close())
         except Exception:
             log.exception("closing")
 
@@ -261,4 +347,3 @@ def main():
     window.events.closing += on_closing
     start_hotkeys(worker)
     webview.start(gui="edgechromium", private_mode=True)
-    worker.shutdown()

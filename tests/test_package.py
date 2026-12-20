@@ -16,7 +16,7 @@ class PackageTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        self.exe = os.path.join(self.tmp, "Loud.exe")
+        self.exe = os.path.join(self.tmp, "Reelgain.exe")
         with open(self.exe, "wb") as f:
             f.write(b"MZ stand-in, not a real program")
         self.out = os.path.join(self.tmp, "release")
@@ -32,24 +32,33 @@ class PackageTests(unittest.TestCase):
         result = self.package("9.9.9")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(sorted(os.listdir(self.out)),
-                         ["Loud-9.9.9.zip", "Loud-9.9.9.zip.sha256", "Loud.exe", "Loud.exe.sha256"])
-        with zipfile.ZipFile(os.path.join(self.out, "Loud-9.9.9.zip")) as z:
+                         ["Reelgain-9.9.9.zip", "Reelgain-9.9.9.zip.sha256", "Reelgain.exe", "Reelgain.exe.sha256"])
+        with zipfile.ZipFile(os.path.join(self.out, "Reelgain-9.9.9.zip")) as z:
             names = z.namelist()
         top = {n.split("/", 2)[1] for n in names}
-        self.assertEqual(top, {"Loud.exe", "README.txt", "LICENSE", "Licenses", "Docs"})
-        self.assertIn("Loud-9.9.9/Licenses/THIRD-PARTY-NOTICES.txt", names)
-        self.assertIn("Loud-9.9.9/Docs/CHANGELOG.txt", names)
+        self.assertEqual(top, {"Reelgain.exe", "README.txt", "LICENSE", "Licenses", "Docs"})
+        self.assertIn("Reelgain-9.9.9/Licenses/THIRD-PARTY-NOTICES.txt", names)
+        self.assertIn("Reelgain-9.9.9/Docs/CHANGELOG.txt", names)
         self.assertFalse([n for n in names if n.endswith((".md", ".ps1", ".bat", ".py"))])
 
     def test_checksums_match_and_use_lf(self):
         self.assertEqual(self.package("9.9.9").returncode, 0)
-        for name in ("Loud.exe", "Loud-9.9.9.zip"):
+        for name in ("Reelgain.exe", "Reelgain-9.9.9.zip"):
             path = os.path.join(self.out, name)
             with open(path + ".sha256", "rb") as f:
                 line = f.read()
             with open(path, "rb") as f:
                 digest = hashlib.sha256(f.read()).hexdigest()
             self.assertEqual(line, f"{digest}  {name}\n".encode())
+
+    def test_package_preserves_other_files(self):
+        os.mkdir(self.out)
+        other = os.path.join(self.out, "keep.txt")
+        with open(other, "w") as stream:
+            stream.write("keep")
+        self.assertEqual(self.package("9.9.9").returncode, 0)
+        self.assertNotEqual(self.package("9.9.9").returncode, 0)
+        self.assertTrue(os.path.isfile(other))
 
     def test_refuses_an_unsafe_version(self):
         result = self.package("1.0;calc")

@@ -6,3 +6,5 @@ dist/
 release/
 *.spec
 *.log
+
+COMPLAINTS.txt

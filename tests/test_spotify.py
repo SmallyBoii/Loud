@@ -10,6 +10,19 @@ def level(**kw):
 
 
 class AdviceTests(unittest.TestCase):
+    def test_closed_spotify_skips_endpoint_scans(self):
+        from loud.spotify import check
+        state = check(["speaker"], pids=lambda: [], sessions=lambda _: self.fail("scanned"))
+        self.assertFalse(state.running)
+
+    def test_process_match_skips_unrelated_and_expired_sessions(self):
+        from loud.spotify import check, wasapi
+        devices = {"one": [(18, wasapi.SESSION_EXPIRED), (19, wasapi.SESSION_ACTIVE)],
+                   "two": [(18, wasapi.SESSION_ACTIVE)]}
+        state = check(devices, pids=lambda: [18], sessions=devices.get)
+        self.assertEqual(state.playing_on, "two")
+        self.assertEqual(state.seen_on, {"two"})
+
     def test_not_running(self):
         self.assertEqual(level(running=False)[0], "info")
 

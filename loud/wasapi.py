@@ -1,14 +1,15 @@
 """Minimal WASAPI access over ctypes: endpoint lookup, loopback capture, exclusive-mode render.
 
 Only what Loud needs. COM objects are driven through raw vtable calls so there is no
-dependency beyond the standard library and numpy.
+extra audio framework.
 """
 import ctypes
+import threading
 import time
 from ctypes import POINTER, byref, c_float, c_int, c_int64, c_uint, c_uint32, c_ulong, c_void_p
 from ctypes import HRESULT, WINFUNCTYPE, Structure, wintypes
 
-import numpy as np
+from .dense import FRAME_BYTES, loudcore
 
 ole32 = ctypes.windll.ole32
 ole32.CoTaskMemFree.argtypes = [c_void_p]
@@ -82,8 +83,20 @@ SUBFORMAT_PCM = GUID("{00000001-0000-0010-8000-00AA00389B71}")
 SUBFORMAT_FLOAT = GUID("{00000003-0000-0010-8000-00AA00389B71}")
 
 
-def init_com():
-    ole32.CoInitializeEx(None, 0)  # MTA; a repeat or mode mismatch is harmless here
+_com = threading.local()
+
+
+def init_com(api=ole32, state=_com):
+    # Each successful CoInitializeEx increments a thread-local reference count.
+    if not hasattr(state, "owned"):
+        state.owned = api.CoInitializeEx(None, 0) in (0, 1)
+
+
+def release_com(api=ole32, state=_com):
+    if getattr(state, "owned", False):
+        api.CoUninitialize()
+    if hasattr(state, "owned"):
+        del state.owned
 
 
 class _Iface:
@@ -101,6 +114,12 @@ class _Iface:
         ptr = self.ptr
         return lambda *args: fn(ptr, *args)
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.release()
+
     def release(self):
         if self.ptr and self.ptr.value:
             WINFUNCTYPE(c_ulong, c_void_p)(self._slot(2))(self.ptr)
@@ -111,19 +130,22 @@ class Device(_Iface):
     def id(self):
         out = c_void_p()
         self._m(5, POINTER(c_void_p))(byref(out))
-        text = ctypes.wstring_at(out.value)
-        ole32.CoTaskMemFree(out)
-        return text
+        try:
+            return ctypes.wstring_at(out.value)
+        finally:
+            ole32.CoTaskMemFree(out)
 
     def name(self):
         store = c_void_p()
         self._m(4, wintypes.DWORD, POINTER(c_void_p))(0, byref(store))
-        prop = PROPVARIANT()
-        _Iface(store)._m(5, POINTER(PROPERTYKEY), POINTER(PROPVARIANT))(byref(PKEY_FRIENDLY_NAME), byref(prop))
-        text = ctypes.wstring_at(prop.ptr) if prop.vt == 31 else "(unnamed device)"
-        ole32.PropVariantClear(byref(prop))
-        _Iface(store).release()
-        return text
+        with _Iface(store) as properties:
+            prop = PROPVARIANT()
+            try:
+                read = properties._m(5, POINTER(PROPERTYKEY), POINTER(PROPVARIANT))
+                read(byref(PKEY_FRIENDLY_NAME), byref(prop))
+                return ctypes.wstring_at(prop.ptr) if prop.vt == 31 else "(unnamed device)"
+            finally:
+                ole32.PropVariantClear(byref(prop))
 
     def activate(self, iid):
         out = c_void_p()
@@ -135,17 +157,17 @@ class Enumerator(_Iface):
     @classmethod
     def create(cls):
         ptr = c_void_p()
-        ole32.CoCreateInstance(byref(CLSID_MMDeviceEnumerator), None, CLSCTX_ALL,
+        hr = ole32.CoCreateInstance(byref(CLSID_MMDeviceEnumerator), None, CLSCTX_ALL,
                                byref(IID_IMMDeviceEnumerator), byref(ptr))
+        if hr < 0 or not ptr:
+            raise OSError(f"Audio device enumeration failed (0x{hr & 0xFFFFFFFF:08X})")
         return cls(ptr)
 
     def default_render_id(self):
         out = c_void_p()
         self._m(4, c_int, c_int, POINTER(c_void_p))(E_RENDER, E_MULTIMEDIA, byref(out))
-        dev = Device(out)
-        ident = dev.id()
-        dev.release()
-        return ident
+        with Device(out) as dev:
+            return dev.id()
 
     def device(self, endpoint_id):
         out = c_void_p()
@@ -155,68 +177,50 @@ class Enumerator(_Iface):
     def render_endpoints(self):
         coll = c_void_p()
         self._m(3, c_int, wintypes.DWORD, POINTER(c_void_p))(E_RENDER, DEVICE_STATE_ACTIVE, byref(coll))
-        collection = _Iface(coll)
-        count = c_uint()
-        collection._m(3, POINTER(c_uint))(byref(count))
         found = []
-        for i in range(count.value):
-            item = c_void_p()
-            collection._m(4, c_uint, POINTER(c_void_p))(i, byref(item))
-            dev = Device(item)
-            found.append((dev.id(), dev.name()))
-            dev.release()
-        collection.release()
+        with _Iface(coll) as collection:
+            count = c_uint()
+            collection._m(3, POINTER(c_uint))(byref(count))
+            for i in range(count.value):
+                try:
+                    item = c_void_p()
+                    collection._m(4, c_uint, POINTER(c_void_p))(i, byref(item))
+                    with Device(item) as dev:
+                        found.append((dev.id(), dev.name()))
+                except OSError:
+                    continue   # a device can vanish during enumeration
         return found
 
 
 def list_render_endpoints():
-    """[(endpoint_id, friendly_name)] for every active playback device."""
     init_com()
-    enum = Enumerator.create()
-    try:
+    with Enumerator.create() as enum:
         return enum.render_endpoints()
-    finally:
-        enum.release()
 
 
 def default_render_endpoint_id():
     init_com()
-    enum = Enumerator.create()
-    try:
+    with Enumerator.create() as enum:
         return enum.default_render_id()
-    finally:
-        enum.release()
 
 
 def get_endpoint_volume(endpoint_id):
-    """Windows master volume of an endpoint as 0..1, or None if it can't be read."""
     init_com()
-    enum = Enumerator.create()
     try:
-        dev = enum.device(endpoint_id)
-        vol = _Iface(dev.activate(IID_IAudioEndpointVolume))
-        level = c_float()
-        vol._m(9, POINTER(c_float))(byref(level))
-        vol.release()
-        dev.release()
-        return level.value
+        with Enumerator.create() as enum, enum.device(endpoint_id) as dev:
+            with _Iface(dev.activate(IID_IAudioEndpointVolume)) as vol:
+                level = c_float()
+                vol._m(9, POINTER(c_float))(byref(level))
+                return level.value
     except OSError:
         return None
-    finally:
-        enum.release()
 
 
 def set_endpoint_volume(endpoint_id, level):
     init_com()
-    enum = Enumerator.create()
-    try:
-        dev = enum.device(endpoint_id)
-        vol = _Iface(dev.activate(IID_IAudioEndpointVolume))
-        vol._m(7, c_float, c_void_p)(c_float(level), None)
-        vol.release()
-        dev.release()
-    finally:
-        enum.release()
+    with Enumerator.create() as enum, enum.device(endpoint_id) as dev:
+        with _Iface(dev.activate(IID_IAudioEndpointVolume)) as vol:
+            vol._m(7, c_float, c_void_p)(c_float(level), None)
 
 
 IID_IAudioSessionManager2 = GUID("{77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F}")
@@ -241,42 +245,43 @@ def process_name(pid):
         kernel32.CloseHandle(c_void_p(handle))
 
 
-def audio_sessions(endpoint_id):
-    """[(process_name, state)] for every app with an audio session on this playback device.
-
-    state is SESSION_ACTIVE while the app is actually playing sound there."""
-    init_com()
-    enum = Enumerator.create()
-    found = []
-    try:
-        dev = enum.device(endpoint_id)
-        mgr = _Iface(dev.activate(IID_IAudioSessionManager2))
-        listing = c_void_p()
-        mgr._m(5, POINTER(c_void_p))(byref(listing))
-        sessions = _Iface(listing)
-        count = c_int()
-        sessions._m(3, POINTER(c_int))(byref(count))
-        for i in range(count.value):
-            raw = c_void_p()
-            sessions._m(4, c_int, POINTER(c_void_p))(i, byref(raw))
-            control = _Iface(raw)
-            raw2 = c_void_p()
-            control._m(0, POINTER(GUID), POINTER(c_void_p))(byref(IID_IAudioSessionControl2), byref(raw2))
-            control2 = _Iface(raw2)
+def _session_info(sessions, index):
+    raw = c_void_p()
+    sessions._m(4, c_int, POINTER(c_void_p))(index, byref(raw))
+    with _Iface(raw) as control:
+        raw2 = c_void_p()
+        control._m(0, POINTER(GUID), POINTER(c_void_p))(byref(IID_IAudioSessionControl2), byref(raw2))
+        with _Iface(raw2) as control2:
             state, pid = c_int(), wintypes.DWORD()
             control2._m(3, POINTER(c_int))(byref(state))
             control2._m(14, POINTER(wintypes.DWORD))(byref(pid))
-            found.append((process_name(pid.value) or f"pid {pid.value}", state.value))
-            control2.release()
-            control.release()
-        sessions.release()
-        mgr.release()
-        dev.release()
+            return pid.value, state.value
+
+
+def audio_session_pids(endpoint_id):
+    """Match Spotify by PID without opening unrelated processes."""
+    init_com()
+    found = []
+    try:
+        with Enumerator.create() as enum, enum.device(endpoint_id) as dev:
+            with _Iface(dev.activate(IID_IAudioSessionManager2)) as mgr:
+                listing = c_void_p()
+                mgr._m(5, POINTER(c_void_p))(byref(listing))
+                with _Iface(listing) as sessions:
+                    count = c_int()
+                    sessions._m(3, POINTER(c_int))(byref(count))
+                    for i in range(count.value):
+                        try:
+                            found.append(_session_info(sessions, i))
+                        except OSError:
+                            continue
     except OSError:
         pass
-    finally:
-        enum.release()
     return found
+
+
+def audio_sessions(endpoint_id):
+    return [(process_name(pid) or f"pid {pid}", state) for pid, state in audio_session_pids(endpoint_id)]
 
 
 class _AudioClient(_Iface):
@@ -354,10 +359,18 @@ def exclusive_support(endpoint_id, rates=(44100, 48000, 96000, 192000)):
 class LoopbackCapture:
     """Captures whatever Windows is playing to `endpoint_id` (shared-mode loopback), as float32 stereo."""
 
-    def __init__(self, endpoint_id):
-        init_com()
-        self._enum = Enumerator.create()
-        self._client = _activate_client(self._enum, endpoint_id)
+    def __init__(self, endpoint_id, create=Enumerator.create, activate=_activate_client, init=init_com):
+        init()
+        self._enum = create()
+        self._client = self._cap = None
+        try:
+            self._client = activate(self._enum, endpoint_id)
+            self._open()
+        except Exception:
+            self.close()
+            raise
+
+    def _open(self):
         fmt_ptr = c_void_p()
         self._client.get_mix_format(byref(fmt_ptr))
         base = WAVEFORMATEXTENSIBLE.from_address(fmt_ptr.value)
@@ -385,25 +398,17 @@ class LoopbackCapture:
         self._client.start()
 
     def _decode(self, raw, frames):
-        if self.is_float and self.bits == 32:
-            data = np.frombuffer(raw, dtype="<f4")
-        elif self.bits == 16:
-            data = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
-        elif self.bits == 32:
-            data = np.frombuffer(raw, dtype="<i4").astype(np.float32) / 2147483648.0
-        elif self.bits == 24:
-            b = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 3).astype(np.int32)
-            v = b[:, 0] | (b[:, 1] << 8) | (b[:, 2] << 16)
-            data = np.where(v & 0x800000, v - 0x1000000, v).astype(np.float32) / 8388608.0
-        else:
-            raise WasapiError(f"unsupported capture format: {self.bits}-bit")
-        data = data.reshape(frames, self.channels)
-        if self.channels == 1:
-            data = np.repeat(data, 2, axis=1)
-        return np.ascontiguousarray(data[:, :2], dtype=np.float32)
+        if self.is_float and self.bits != 32:
+            raise WasapiError(f"unsupported float capture: {self.bits}-bit")
+        if self.is_float and self.channels == 2 and self.block_align == FRAME_BYTES:
+            return raw
+        try:
+            return loudcore.decode(raw, self.channels, 0 if self.is_float else self.bits, self.block_align)
+        except ValueError as exc:
+            raise WasapiError(str(exc)) from exc
 
     def read(self):
-        """All frames captured since the last call, as an (N, 2) float32 array (N may be 0)."""
+        """Interleaved stereo float32 bytes from every available capture packet."""
         chunks = []
         while True:
             size = c_uint32()
@@ -413,32 +418,42 @@ class LoopbackCapture:
             data, frames, flags = c_void_p(), c_uint32(), wintypes.DWORD()
             self._get_buffer(byref(data), byref(frames), byref(flags), None, None)
             n = frames.value
-            if flags.value & BUFFERFLAGS_SILENT or not data.value:
-                chunks.append(np.zeros((n, 2), dtype=np.float32))
-            else:
-                chunks.append(self._decode(ctypes.string_at(data.value, n * self.block_align), n))
-            self._release_buffer(n)
-        if not chunks:
-            return np.zeros((0, 2), dtype=np.float32)
-        return chunks[0] if len(chunks) == 1 else np.concatenate(chunks)
+            try:
+                if flags.value & BUFFERFLAGS_SILENT or not data.value:
+                    chunks.append(bytes(n * FRAME_BYTES))
+                else:
+                    chunks.append(self._decode(ctypes.string_at(data.value, n * self.block_align), n))
+            finally:
+                self._release_buffer(n)
+        return b"".join(chunks)
 
     def close(self):
-        try:
-            self._client.stop()
-        except OSError:
-            pass
-        self._cap.release()
-        self._client.release()
+        if self._client is not None:
+            try:
+                self._client.stop()
+            except OSError:
+                pass
+            if self._cap is not None:
+                self._cap.release()
+            self._client.release()
         self._enum.release()
 
 
 class _Render:
     """What both output modes share: an audio client, its render service, and buffer bookkeeping."""
 
-    def __init__(self):
-        init_com()
-        self._enum = Enumerator.create()
+    def __init__(self, endpoint_id, rate, create=Enumerator.create, activate=_activate_client, init=init_com):
+        init()
+        self._enum = create()
         self._client = None
+        self._activate = activate
+        self.rate = rate
+        try:
+            self._configure(endpoint_id, rate)
+            self._finish_setup()
+        except Exception:
+            self.close()
+            raise
 
     def _finish_setup(self):
         svc = c_void_p()
@@ -476,11 +491,8 @@ class _Render:
     def queued(self):
         return self._client.padding()
 
-    def free(self):
-        return self.buffer_frames - self._client.padding()
-
     def write(self, samples):
-        frames = len(samples)
+        frames = len(samples) // FRAME_BYTES
         if frames:
             self._write_raw(frames, self._encode(samples))
 
@@ -501,26 +513,21 @@ class SharedRender(_Render):
     Windows converts our float stream to the device's own rate and format, but the device's effects
     (Equalizer APO, Realtek processing, loudness equalization) still apply to it."""
 
-    def __init__(self, endpoint_id, rate):
-        super().__init__()
-        self.rate = rate
-        self._client = _activate_client(self._enum, endpoint_id)
+    def _configure(self, endpoint_id, rate):
+        self._client = self._activate(self._enum, endpoint_id)
         self._read_period()
         flags = STREAMFLAGS_AUTOCONVERTPCM | STREAMFLAGS_SRC_DEFAULT_QUALITY
         try:
             self._client.initialize(SHAREMODE_SHARED, flags, 1_000_000, 0,
                                     byref(_make_format(rate, 2, 32, 32, is_float=True)), None)
         except OSError as e:
-            self._close_client()
-            self._enum.release()
             raise WasapiError(f"could not open the headphone output: {explain(e)}") from e
-        self._finish_setup()
 
     def describe(self):
         return f"shared mode, {self.rate} Hz"
 
     def _encode(self, samples):
-        return np.clip(samples, -1.0, 1.0).astype("<f4").tobytes()
+        return samples  # already peak-limited float32
 
 
 class ExclusiveRender(_Render):
@@ -528,9 +535,7 @@ class ExclusiveRender(_Render):
     effect (Equalizer APO, Realtek/Windows loudness and limiter processing). Other apps can't use the
     device while this is open."""
 
-    def __init__(self, endpoint_id, rate):
-        super().__init__()
-        self.rate = rate
+    def _configure(self, endpoint_id, rate):
         last_error = None
         for container, valid in _EXCLUSIVE_FORMATS:
             try:
@@ -540,28 +545,26 @@ class ExclusiveRender(_Render):
                 last_error = e
                 self._close_client()
         else:
-            self._enum.release()
             raise WasapiError(f"could not open the headphone output in exclusive mode at {rate} Hz: "
                               f"{explain(last_error)}") from last_error
-        self._finish_setup()
 
     def _open(self, endpoint_id, container, valid):
         rate = self.rate
         fmt = _make_format(rate, 2, container, valid)
         self.container, self.valid_bits = container, valid
-        self._client = _activate_client(self._enum, endpoint_id)
+        self._client = self._activate(self._enum, endpoint_id)
         self._read_period()
         self._client.is_format_supported(SHAREMODE_EXCLUSIVE, byref(fmt), None)
         hns = self._period_hns * 4
         try:
             self._client.initialize(SHAREMODE_EXCLUSIVE, 0, hns, hns, byref(fmt), None)
         except OSError as e:
-            if (e.winerror & 0xFFFFFFFF) != 0x88890019:
+            if ((getattr(e, "winerror", None) or 0) & 0xFFFFFFFF) != 0x88890019:
                 raise
             # The driver wants a hardware-aligned buffer: ask it what size it would take, then retry.
             frames = self._client.buffer_size()
             self._close_client()
-            self._client = _activate_client(self._enum, endpoint_id)
+            self._client = self._activate(self._enum, endpoint_id)
             hns = round(10_000_000 * frames / rate)
             self._client.initialize(SHAREMODE_EXCLUSIVE, 0, hns, hns, byref(fmt), None)
 
@@ -569,9 +572,4 @@ class ExclusiveRender(_Render):
         return f"exclusive mode, {self.valid_bits}-bit, {self.rate} Hz (Windows effects bypassed)"
 
     def _encode(self, samples):
-        x = np.clip(samples, -1.0, 1.0)
-        if self.container == 16:
-            return np.rint(x * 32767.0).astype("<i2").tobytes()
-        if self.valid_bits == 24:
-            return (np.rint(x * 8388607.0).astype("<i4") << 8).tobytes()
-        return np.rint(x * 2147483647.0).astype("<i4").tobytes()
+        return loudcore.encode(samples, self.valid_bits)

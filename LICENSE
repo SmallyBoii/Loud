@@ -1,21 +1,164 @@
-MIT License
+Smally Public License 1.0
+=========================
 
 Copyright (c) 2026 SmallyBoii
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+This is a source-available license. You may run the software for free,
+including at work. You may study it, modify it privately and share it.
+Commercial distribution requires a substantial improvement. Sharing a
+modified version requires public source and a record of changes. The
+numbered terms below govern if this summary leaves anything unclear.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. Scope and definitions
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+    "Original" means the version of the project that the copyright holder
+    SmallyBoii released under this license and from which your work derives.
+    For a fork, the baseline is the most recent official version incorporated
+    into that fork. Changes made by other people in the fork do not count as
+    your own improvements for section 4.
+
+    "Software" means the Original, including its code, documentation and
+    project artwork, and modifications to those materials. It excludes
+    separately licensed material identified in section 7.
+
+    "Combined Work" means a program that incorporates, links with or embeds
+    the Software to form a single program. Separate programs merely shipped
+    together or communicating at arm's length through ordinary interfaces
+    remain separate. An operating system, browser or independent application
+    does not become a Combined Work merely by running the Software.
+
+    "Share" means to provide a copy to someone outside your organization,
+    in source or executable form, including through an app store. Providing
+    a copy to a contractor solely to work privately on your behalf under
+    confidentiality obligations is internal use.
+
+    "Commercial Offering" means selling, licensing for payment, renting or
+    otherwise monetizing the Software or a Combined Work, including through
+    ads, subscriptions, paid bundles or a hosted service that offers its
+    functionality to others for commercial advantage. It includes a free
+    copy used to drive sales of a paid version of the same product.
+
+2. Permission
+
+    Subject to these terms, each copyright holder grants you a worldwide,
+    royalty-free, nonexclusive copyright license to use, reproduce, study,
+    modify, display, perform and Share their contributions to the Software,
+    including in a Combined Work. Each recipient receives these permissions
+    directly from the relevant copyright holders. No ownership transfers.
+
+    You may use the Software internally for any lawful purpose, including
+    in a business. Earning income from your ordinary work while using it
+    is permitted. You may charge for genuine support, training or custom
+    development when payment is not required for access to the Software.
+    Unconditional donations that confer no additional access are permitted.
+    These activities alone are not Commercial Offerings.
+
+3. Sharing, attribution and source
+
+    When you Share any version, keep the copyright, attribution, license
+    and disclaimer notices intact. Supply this license with every copy.
+    Clearly credit SmallyBoii as the original author and identify the
+    original project in a place recipients can readily find, such as a
+    notices file or an About screen. Name the distributor of a modified
+    version and mark it as modified. Keep existing contributors' credits.
+
+    Before or when you first Share a modified version or Combined Work,
+    publish its complete corresponding source and a dated account of your
+    changes. Identify the upstream version or commit, describe what you
+    changed and why, and make the changes easy to inspect, for example
+    through a public comparison or patch. A link to an unmodified upstream
+    repository alone is insufficient. Supply a working link with the copy.
+
+    Corresponding source means the preferred form for making modifications,
+    including the source of the Combined Work, build scripts, dependency
+    versions and instructions reasonably needed to build and install that
+    version. Exclude credentials, private signing keys, user data, standard
+    system components and generally available unmodified development tools.
+
+    Make that source and change record publicly accessible without payment
+    or registration for as long as you offer the version and for at least
+    three years after you last offer it. For an unchanged copy you may
+    instead point to the exact public upstream source while it is available.
+    If you redistribute an existing fork, preserve its change record.
+
+    License the Software, your modifications and the Combined Work as a
+    whole under this same license, subject to section 7. Do not impose
+    additional terms preventing recipients from exercising these rights.
+    Private modifications need no publication unless section 4 applies.
+
+4. Commercial Offerings
+
+    You may make a Commercial Offering only if you or people working on
+    your behalf have made a Substantial Improvement to the Software.
+    Before making the offering available, meet section 3, including for
+    hosted services. Make the source link and credit readily accessible
+    to service users. Explain how your version meets this requirement
+    and provide enough evidence for another developer to check the claim.
+
+    A "Substantial Improvement" is a material, independently verifiable
+    functional benefit to users of the Software itself over the Original.
+    Examples include a working new capability, support for an additional
+    platform, a significant accessibility or reliability improvement,
+    correction of a serious defect, or a measurable material improvement
+    in performance or resource use. A concise fix can qualify. A claim
+    based only on the amount of code changed cannot.
+
+    Renaming, recoloring, changing text, rearranging controls, repackaging,
+    routine dependency updates, adding ads or a paywall, or placing the
+    Software inside an unrelated paid product do not qualify on their own
+    or in combination without such a functional benefit. A reseller cannot
+    rely solely on a previous distributor's improvement.
+
+    A neutral hosting provider, package mirror or app store may distribute
+    permitted copies on a distributor's behalf and collect ordinary platform
+    fees. This does not excuse the distributor from this section.
+
+5. Identity and exceptions
+
+    You may use the original name to give credit and accurately describe
+    compatibility or ancestry. Give modified distributions a distinct
+    product name and branding. Do not imply endorsement or present a fork
+    as official. No trademark rights are granted. The original artwork
+    may be included in an unmodified copy and in accurate documentation.
+
+    A rights holder may grant different terms in writing for material
+    they control. Permission from one holder does not change the rights
+    of another. You need no separate approval if you comply with this license.
+
+6. Duration and compliance
+
+    The grants last for the duration of the relevant copyrights while
+    you comply. They terminate automatically upon breach. If you stop the
+    violation, correct it and remedy any missing notices or source within
+    30 days of first learning of it, your rights are automatically restored
+    once for that breach type. Repeated violations of the same condition
+    require written reinstatement from the affected rights holder. Your
+    breach does not terminate the rights of other compliant recipients.
+    Source availability obligations for copies already shared survive.
+
+7. Other rights and earlier versions
+
+    Third-party material keeps its own license and notices. This license
+    grants no rights you would need from a third party. Distribute a
+    Combined Work only if you can meet all applicable license conditions.
+
+    Earlier releases and portions independently available under the MIT
+    License or another license remain available under those terms. This
+    license does not revoke or narrow rights previously granted. Those
+    earlier grants do not automatically cover later additions.
+
+    Nothing limits rights available under applicable law without permission.
+    If one provision cannot be enforced, the remaining provisions continue
+    to the extent permitted by law.
+
+8. Warranty and liability
+
+    To the fullest extent permitted by law, the Software is provided as is,
+    without warranties of any kind, express or implied, including fitness
+    for a particular purpose, merchantability and noninfringement. You are
+    responsible for deciding whether it suits your use. To the fullest extent
+    permitted by law, no author or copyright holder is liable for any claim,
+    loss or damage arising from the Software or its use, whether in contract,
+    tort or otherwise. Mandatory legal rights and liabilities remain intact.
+
+You may reproduce this license text unchanged with the Software.

@@ -46,3 +46,19 @@ Decisions
 10. No network code.
     Nothing is checked for updates or reported. The only link Loud opens is the fixed VB-Cable page, and only
     when the button is pressed.
+
+11. Native stereo processing in version 3.
+    This supersedes the earlier timing and filter notes. The native module
+    retains state across packet boundaries and uses a shared signal delay.
+    It costs an extra compiler step and needs two builds for AVX2 and x64.
+    The Python reference paths remain in tests for comparison.
+
+12. Preserve upgrade state.
+    Reelgain keeps the Loud settings directory, instance and helper mutexes
+    and startup value name. This avoids separate route records and prevents
+    old and new copies from competing for Spotify.
+
+13. Source availability.
+    The new license requires disclosure for distributed changes and a
+    meaningful functional improvement for commercial offerings. Earlier
+    MIT material and third-party libraries keep their existing permissions.

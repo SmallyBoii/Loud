@@ -11,6 +11,7 @@ class FakePolicy:
 
     def __init__(self, route=None):
         self.route = route
+        self.console = route
         self.audio_pid = 100
         self.sets = []
 
@@ -18,6 +19,13 @@ class FakePolicy:
         if pid != self.audio_pid:
             raise OSError("E_INVALIDARG")
         return self.route
+
+    def get_routes(self, pid):
+        return self.get(pid), self.console
+
+    def set_routes(self, pid, routes):
+        self.set(pid, routes[0])
+        self.console = routes[1]
 
     def set(self, pid, endpoint):
         if pid != self.audio_pid:
@@ -47,6 +55,16 @@ def keeper(route=None, running=True):
 
 
 class RouteKeeperTests(unittest.TestCase):
+    def test_tick_does_not_rescan_empty_or_current_process_snapshot(self):
+        k, policy, _, state = keeper(running=False)
+        k.engage("cable")
+        state["pids"] = [100]
+        self.assertFalse(k.tick(()))
+        self.assertEqual(policy.sets, [])
+        state["pids"] = []
+        self.assertTrue(k.tick((100,)))
+        self.assertEqual(policy.sets, ["cable"])
+
     def test_engage_routes_the_audio_process_and_release_puts_default_back(self):
         k, policy, marker, _ = keeper()
         self.assertTrue(k.engage("cable"))
@@ -120,6 +138,106 @@ class RouteKeeperTests(unittest.TestCase):
         k, policy, _, _ = keeper()
         self.assertTrue(k.restore_pending())
         self.assertEqual(policy.sets, [])
+
+
+    def test_start_before_spotify_preserves_two_custom_destinations(self):
+        k, policy, marker, state = keeper("usb", running=False)
+        policy.console = "monitor"
+        k.engage("cable")
+        self.assertIsNone(marker.data)
+        state["pids"] = [100]
+        self.assertTrue(k.tick())
+        self.assertEqual(policy.get_routes(100), ("cable", "cable"))
+        self.assertTrue(k.release())
+        self.assertEqual(policy.get_routes(100), ("usb", "monitor"))
+
+    def test_no_helper_is_owed_if_no_route_was_changed(self):
+        k, policy, marker, _ = keeper("usb", running=False)
+        k.engage("cable")
+        self.assertTrue(k.release())
+        self.assertFalse(k.restore_owed)
+        self.assertEqual(policy.sets, [])
+
+    def test_restore_keeps_a_newer_manual_route(self):
+        k, policy, _, _ = keeper("usb")
+        k.engage("cable")
+        policy.route = "bluetooth"
+        self.assertTrue(k.release())
+        self.assertEqual(policy.get_routes(100), ("bluetooth", "usb"))
+
+    def test_failed_marker_write_retries_before_routing(self):
+        k, policy, marker, _ = keeper("usb")
+        save = marker.save
+        def fail(_data):
+            raise OSError("disk full")
+        marker.save = fail
+        with self.assertRaises(OSError):
+            k.engage("cable")
+        self.assertEqual(policy.sets, [])
+        marker.save = save
+        self.assertTrue(k.tick())
+        self.assertTrue(k.release())
+        self.assertEqual(policy.route, "usb")
+
+    def test_partial_role_change_is_recoverable(self):
+        k, policy, marker, _ = keeper("usb")
+        write = policy.set_routes
+        def partial(pid, pair):
+            policy.set(pid, pair[0])
+            raise OSError("device changed")
+        policy.set_routes = partial
+        with self.assertRaises(OSError):
+            k.engage("cable")
+        policy.set_routes = write
+        self.assertTrue(k.release())
+        self.assertEqual(policy.get_routes(100), ("usb", "usb"))
+
+    def test_crash_during_input_switch_restores_both_original_roles(self):
+        for writes in (0, 1):
+            with self.subTest(writes=writes):
+                k, policy, marker, _ = keeper("usb")
+                policy.console = "speakers"
+                k.engage("cable-a")
+                write = policy.set_routes
+
+                def interrupt(pid, pair):
+                    if writes:
+                        policy.set(pid, pair[0])
+                    raise OSError("input disconnected")
+
+                policy.set_routes = interrupt
+                with self.assertRaises(OSError):
+                    k.engage("cable-b")
+                policy.set_routes = write
+                fresh = RouteKeeper(policy, lambda: [100], marker)
+                self.assertTrue(fresh.restore_pending())
+                self.assertEqual(policy.get_routes(100), ("usb", "speakers"))
+
+    def test_second_switch_after_partial_change_preserves_manual_choice(self):
+        k, policy, marker, _ = keeper("usb")
+        k.engage("a")
+        write = policy.set_routes
+        policy.set_routes = lambda pid, pair: policy.set(pid, pair[0])
+        k.engage("b")
+        policy.set_routes = write
+        policy.route = "headphones"
+        fresh = RouteKeeper(policy, lambda: [100], marker)
+        fresh.engage("c")
+        self.assertTrue(fresh.release())
+        self.assertEqual(policy.get_routes(100), ("headphones", "usb"))
+
+    def test_marker_survives_windows_ignoring_restore(self):
+        k, policy, marker, _ = keeper("usb")
+        k.engage("cable")
+        policy.set_routes = lambda pid, routes: None
+        self.assertFalse(k.release())
+        self.assertIsNotNone(marker.data)
+
+    def test_previous_single_role_marker_is_readable(self):
+        k, policy, marker, _ = keeper("cable")
+        marker.save({"source":"cable", "previous":"usb"})
+        self.assertTrue(k.restore_pending())
+        self.assertEqual(policy.get_routes(100), ("usb","usb"))
 
 
 class MarkerFileTests(unittest.TestCase):

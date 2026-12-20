@@ -3,8 +3,8 @@ import unittest
 
 import numpy as np
 
-from loud.dense import DenseProcessor, band_kernels, gain_reduction
-from loud.dsp import GainStage, Limiter, db_to_lin
+from reference_dense import DenseProcessor, band_kernels, gain_reduction
+from reference_dsp import GainStage, Limiter, db_to_lin
 
 RATE = 48000
 FLAT = ((100.0, 1.0, 10.0, 100.0, 0.0),) * 3          # thresholds no signal reaches, no make-up
@@ -54,7 +54,7 @@ def chain(x, gain_db, dense):
     for i in range(0, len(x), 480):
         b = gain.process(x[i:i + 480], gain_db)
         b = proc.process(b, dense)
-        out.append(lim.process(b)[0])
+        out.append(lim.process(b, dense)[0])
     return np.concatenate(out)
 
 
@@ -122,6 +122,26 @@ class DenseTests(unittest.TestCase):
         diff = rms_db(chain(x, 12.0, True)[RATE:]) - rms_db(chain(x, 12.0, False)[RATE:])
         self.assertGreater(diff, -0.5)
         self.assertLess(diff, 1.5)
+
+    def test_dense_recovery_is_independent_of_packet_size(self):
+        for rate in (44100, 48000, 96000, 192000):
+            x = np.random.default_rng(rate).normal(size=(12345, 2)).astype(np.float32) * 12
+            ref = Limiter(rate).process(x, True)[0]
+            lim = Limiter(rate)
+            y = np.concatenate([lim.process(b, True)[0] for b in np.split(x, [1, 45, 390, 999, 3000])])
+            np.testing.assert_allclose(y, ref, atol=1e-6)
+            self.assertLessEqual(np.abs(y).max(), db_to_lin(-0.3) + 1e-6)
+
+    def test_boosted_bass_distortion(self):
+        for freq, limit in [(40, 1.5), (80, 0.3)]:
+            y = chain(tone(freq, 0.5, 2), 12, True)[RATE:]
+            self.assertLess(thd(y, freq), limit)
+
+    def test_dense_makeup_and_peak_recovery(self):
+        x = loud_master()
+        self.assertGreater(rms_db(chain(x, 12, True)[RATE:]), -9.4)
+        quiet = x * 0.05
+        self.assertGreater(rms_db(chain(quiet, 0, True)[RATE:]) - rms_db(quiet[RATE:]), 9.5)
 
     def test_gain_reduction_curve(self):
         self.assertEqual(gain_reduction(-40, -24, 3), 0.0)

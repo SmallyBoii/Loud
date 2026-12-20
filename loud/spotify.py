@@ -11,8 +11,9 @@ PROCESS = "spotify.exe"
 @dataclass
 class SpotifyState:
     running: bool = False
-    playing_on: str = None                      # endpoint id with an active Spotify session
+    playing_on: str | None = None               # endpoint id with an active Spotify session
     seen_on: set = field(default_factory=set)   # endpoints with any Spotify session, idle included
+    pids: tuple[int, ...] | None = None
 
 
 class _ProcessEntry(ctypes.Structure):
@@ -43,14 +44,22 @@ def spotify_pids():
         kernel32.CloseHandle(ctypes.c_void_p(snapshot))
 
 
-def check(endpoint_ids):
-    state = SpotifyState(running=bool(spotify_pids()))
+def check(endpoint_ids, pids=spotify_pids, sessions=wasapi.audio_session_pids):
+    processes = tuple(pids())
+    owners = set(processes)
+    state = SpotifyState(running=bool(owners), pids=processes)
+    if not state.running:
+        return state
     for ident in endpoint_ids:
-        for name, session_state in wasapi.audio_sessions(ident):
-            if name.lower() == PROCESS:
+        for pid, session_state in sessions(ident):
+            if pid in owners and session_state != wasapi.SESSION_EXPIRED:
                 state.seen_on.add(ident)
                 if session_state == wasapi.SESSION_ACTIVE:
                     state.playing_on = ident
+                    # Check the selected input first. Prefer its audio owner
+                    # over the browser and helper processes for policy calls.
+                    state.pids = (pid,) + tuple(p for p in processes if p != pid)
+                    return state
     return state
 
 

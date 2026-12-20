@@ -30,6 +30,9 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
 
+      - name: Compile native audio processor
+        run: ./tools/native.ps1 -Python python
+
       - name: Unit tests (generated signals and fakes; no audio devices, no Spotify)
         run: python -m unittest discover -s tests -v
 
@@ -42,16 +45,18 @@ jobs:
 
       - name: Build and pack
         shell: pwsh
+        env:
+          BUILD_VERSION: ${{ steps.ver.outputs.version }}
         run: |
           ./build.ps1 -Python python -Output "$env:RUNNER_TEMP/app"
-          ./tools/package.ps1 -Version '${{ steps.ver.outputs.version }}' -Exe "$env:RUNNER_TEMP/app/Loud.exe"
+          ./tools/package.ps1 -Version $env:BUILD_VERSION -Exe "$env:RUNNER_TEMP/app/Reelgain.exe"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: Loud-${{ steps.ver.outputs.version }}
+          name: Reelgain-${{ steps.ver.outputs.version }}
           path: |
-            release/Loud.exe
-            release/Loud.exe.sha256
+            release/Reelgain.exe
+            release/Reelgain.exe.sha256
             release/*.zip
             release/*.zip.sha256
           if-no-files-found: error
@@ -66,7 +71,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: Loud-${{ needs.build.outputs.version }}
+          name: Reelgain-${{ needs.build.outputs.version }}
           path: release
 
       - name: Create the release and attach the files
@@ -75,6 +80,10 @@ jobs:
           TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          gh release create "$TAG" release/Loud.exe release/Loud.exe.sha256 \
-            "release/Loud-$VERSION.zip" "release/Loud-$VERSION.zip.sha256" \
-            --repo "$GITHUB_REPOSITORY" --title "Loud $TAG" --notes "Download Loud.exe and double-click it. What changed: Docs\CHANGELOG.txt in the zip." --verify-tag
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already prepared for $TAG"
+            exit 0
+          fi
+          gh release create "$TAG" release/Reelgain.exe release/Reelgain.exe.sha256 \
+            "release/Reelgain-$VERSION.zip" "release/Reelgain-$VERSION.zip.sha256" \
+            --repo "$GITHUB_REPOSITORY" --title "Reelgain $TAG" --notes "Download Reelgain.exe and double-click it. What changed: Docs\CHANGELOG.txt in the zip." --verify-tag

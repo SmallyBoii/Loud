@@ -1,4 +1,4 @@
-"""Draws Loud's icon (waveform bars under a ceiling, like the window) and writes loud/ui/loud.ico.
+"""Draws Reelgain's icon (waveform bars under a ceiling, like the window) and writes loud/ui/loud.ico.
 
     python tools/make_icon.py
 Each size is a PNG inside the .ico, drawn at 4x and averaged down so the edges are smooth.

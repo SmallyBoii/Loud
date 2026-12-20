@@ -16,6 +16,10 @@ class VirtualTests(unittest.TestCase):
 
 
 class ChooseTests(unittest.TestCase):
+    def test_no_physical_output_is_never_playable(self):
+        self.assertIsNone(choose([CABLE], "cab")[0])
+        self.assertIsNone(choose([], "gone")[0])
+
     def test_single_real_device_has_no_source(self):
         self.assertEqual(choose([SPEAKERS], "spk"), ("spk", None))
 

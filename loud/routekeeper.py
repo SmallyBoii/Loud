@@ -17,7 +17,7 @@ import os
 
 
 class MarkerFile:
-    """The 'Spotify is routed by Loud' note in %APPDATA%\\Loud\\route.json."""
+    r"""The 'Spotify is routed by Loud' note in %APPDATA%\\Loud\\route.json."""
 
     def __init__(self, path):
         self.path = path
@@ -25,9 +25,14 @@ class MarkerFile:
     def load(self):
         try:
             with open(self.path, encoding="utf-8") as f:
-                data = json.load(f)
-            return data if isinstance(data, dict) and "source" in data else None
-        except (OSError, ValueError):
+                data = json.loads(f.read(65537))
+            if not isinstance(data, dict) or not isinstance(data.get("source"), str) or not data["source"]:
+                return None
+            if any(data.get(k) is not None and not isinstance(data[k], str)
+                   for k in ("previous", "previous_console", "via", "via_console")):
+                return None
+            return data
+        except (FileNotFoundError, ValueError, RecursionError):
             return None
 
     def save(self, data):
@@ -50,68 +55,87 @@ class RouteKeeper:
         self._pids = pids
         self._marker = marker
         self._log = log or (lambda msg: None)
-        self.source = None          # set while engaged
+        self.source = None
+        self._active_marker = None
 
-    # -- finding Spotify's audio process -------------------------------------------------------
+    def close(self):
+        self._policy.close()
 
-    def _audio_pid(self):
-        """(pid, current_route) of the Spotify process Windows tracks audio routing for, or (None, None).
-
-        Windows only accepts the process that has opened audio; for the others the call fails, which is
-        how this one is told apart. A Spotify that has just started may have none yet."""
-        for pid in self._pids():
+    def _audio_pid(self, pids: tuple[int, ...] | None = None):
+        for pid in self._pids() if pids is None else pids:
             try:
-                return pid, self._policy.get(pid)
+                return pid, self._policy.get_routes(pid)
             except Exception:
                 continue
         return None, None
 
-    # -- the four operations -------------------------------------------------------------------
+    @staticmethod
+    def _target(marker: dict, current: tuple) -> tuple:
+        # Older versions recorded only one role.
+        previous = marker.get("previous")
+        saved = previous, marker.get("previous_console", previous)
+        # A device switch can stop between the two Windows writes. Each role may
+        # still be on its old temporary input, or already be on the new one.
+        return tuple(old if actual == marker["source"] or (actual and actual == marker.get(key))
+                     else actual for old, actual, key in zip(saved, current, ("via", "via_console")))
 
     def engage(self, source):
-        """Route Spotify to `source` now (or as soon as it runs). Returns True if Spotify was routed."""
-        pending = self._marker.load()
-        pid, current = self._audio_pid()
-        previous = pending["previous"] if pending else current
-        if previous == source:
-            previous = None        # never 'restore' Spotify onto the silent input
-        self._marker.save({"source": source, "previous": previous})
         self.source = source
-        return self._apply(pid, current)
+        self._active_marker = None
+        return self.tick()
 
-    def tick(self):
-        """Call about once a second while engaged. Returns True if Spotify is routed to the source."""
+    def tick(self, pids: tuple[int, ...] | None = None):
         if self.source is None:
             return False
-        pid, current = self._audio_pid()
-        return self._apply(pid, current)
-
-    def _apply(self, pid, current):
+        pid, routes = self._audio_pid(pids)
         if pid is None:
+            # There is no route to remember until Spotify opens its audio session.
             return False
-        if current != self.source:
-            self._policy.set(pid, self.source)
-            self._log(f"routed Spotify (pid {pid}) to Loud's input")
+        if self._active_marker is None:
+            pending = self._marker.load()
+            previous = self._target(pending, routes) if pending else routes
+            music, console = (None if r == self.source else r for r in previous)
+            marker = {"source": self.source, "previous": music, "previous_console": console}
+            for key, actual, old in zip(("via", "via_console"), routes, previous):
+                if actual != old and actual != self.source:
+                    marker[key] = actual
+            # Persist before either role is changed, including when a partial write might fail.
+            self._marker.save(marker)
+            self._active_marker = marker
+        target = (self.source, self.source)
+        if routes != target:
+            self._policy.set_routes(pid, target)
+            self._log("routed Spotify to Loud's input")
+        if "via" in self._active_marker or "via_console" in self._active_marker:
+            if routes != target and self._policy.get_routes(pid) != target:
+                return False
+            marker = {k: v for k, v in self._active_marker.items() if k not in ("via", "via_console")}
+            self._marker.save(marker)
+            self._active_marker = marker
         return True
 
     def release(self):
-        """Put Spotify back. Returns True when done, False when Spotify is not running (restore pending)."""
         self.source = None
+        self._active_marker = None
         return self.restore_pending()
 
     def restore_pending(self):
-        """Finish a restore if one is owed. Returns True if nothing is owed any more."""
+        if self.source is not None:
+            return False
         pending = self._marker.load()
         if pending is None:
             return True
         pid, current = self._audio_pid()
         if pid is None:
             return False
-        target = pending.get("previous")
+        # A newer manual choice in Volume mixer takes precedence, independently per role.
+        target = self._target(pending, current)
         if current != target:
-            self._policy.set(pid, target)
+            self._policy.set_routes(pid, target)
+            if self._policy.get_routes(pid) != target:
+                return False
         self._marker.clear()
-        self._log(f"put Spotify (pid {pid}) back on {'Default' if target is None else 'its previous output'}")
+        self._log("restored Spotify output")
         return True
 
     @property

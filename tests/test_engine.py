@@ -1,4 +1,7 @@
 """Engine loop against simulated devices that run in real time. Nothing touches real audio hardware."""
+from contextlib import ExitStack
+from types import SimpleNamespace
+from unittest.mock import Mock
 import threading
 import time
 import unittest
@@ -6,7 +9,9 @@ import unittest
 import numpy as np
 
 from loud.dsp import db_to_lin
-from loud.engine import Engine
+from loud.engine import Engine, _Ring, _boost_thread_priority
+from loud.dense import loudcore
+from loud import wasapi
 
 RATE = 48000
 
@@ -75,7 +80,8 @@ class FakeRender:
         self._drain()
         return self.buffer_frames - int(self._queued)
 
-    def write(self, block):
+    def write(self, pcm):
+        block = np.frombuffer(pcm, dtype=np.float32).reshape(-1, 2)
         self._drain()
         self._queued += len(block)
         self.written.append(block.copy())
@@ -91,6 +97,144 @@ def run_engine(capture, render, gain_db, seconds, dense=False):
     time.sleep(seconds)
     engine.stop()
     return engine
+
+
+class ThreadResourceTests(unittest.TestCase):
+    def test_priority_and_timer_are_released_on_errors(self):
+        libs = Mock()
+        libs.winmm.timeBeginPeriod.return_value = 0
+        libs.avrt.AvSetMmThreadCharacteristicsW.return_value = 2**40
+        with self.assertRaises(RuntimeError), ExitStack() as cleanup:
+            _boost_thread_priority(cleanup, libs)
+            raise RuntimeError("device disconnected")
+        libs.winmm.timeEndPeriod.assert_called_once_with(1)
+        handle = libs.avrt.AvRevertMmThreadCharacteristics.call_args.args[0]
+        self.assertEqual(handle.value, 2**40)
+
+    def test_com_reference_is_taken_once_and_released_only_if_owned(self):
+        for result in (0, 1, -2147417850):
+            api, state = Mock(), SimpleNamespace()
+            api.CoInitializeEx.return_value = result
+            for _ in range(10):
+                wasapi.init_com(api, state)
+            api.CoInitializeEx.assert_called_once()
+            wasapi.release_com(api, state)
+            wasapi.release_com(api, state)
+            self.assertEqual(api.CoUninitialize.call_count, int(result >= 0))
+
+    def test_timed_out_open_never_starts_output(self):
+        cap, ren = FakeCapture(), FakeRender()
+        gate = threading.Event()
+        def blocked(_src, _out):
+            gate.wait(1)
+            return cap, ren
+        engine = Engine("src", "out", open_devices=blocked)
+        with self.assertRaises(wasapi.WasapiError):
+            engine.start(timeout=0.01)
+        gate.set()
+        engine.stop()
+        self.assertFalse(ren.started)
+        self.assertTrue(cap.closed and ren.closed)
+
+
+class BufferTests(unittest.TestCase):
+    def test_idle_polling_reserves_time_to_refill_and_resume(self):
+        # A fake render clock drains even during silence. Occasional scheduling
+        # delays should not starve it when playback resumes.
+        elapsed, queued, calls, underruns, first = 0, 1200, 0, 0, None
+        packets = 0
+
+        def wait(seconds):
+            nonlocal elapsed, queued, calls, underruns
+            calls += 1
+            frames = round(seconds * RATE) + (72 if calls % 9 == 0 else 0)
+            elapsed += frames
+            queued -= frames
+            if queued < 0:
+                underruns += 1
+                queued = 0
+            if elapsed >= RATE * 2:
+                engine._stop.set()
+
+        def capture():
+            nonlocal packets
+            if elapsed >= RATE + packets * 480:
+                packets += 1
+                return np.full((480, 2), 0.125, dtype="f")
+            return b""
+
+        def write(pcm):
+            nonlocal queued, first
+            if first is None and any(pcm):
+                first = elapsed + queued
+            queued += len(pcm) // 8
+            self.assertLessEqual(queued, 1200)
+
+        engine = Engine("input", "output", clock=lambda: elapsed / RATE, sleep=wait)
+        processor, _ = loudcore.create(RATE, 0)
+        render = SimpleNamespace(period_frames=480, queued=lambda: queued, write=write)
+        engine._stream(SimpleNamespace(read=capture), render, _Ring(), processor, RATE, 1200, 288, 576)
+        self.assertEqual(underruns, 0)
+        self.assertLess(first - RATE, RATE * 0.045)
+        self.assertLess(calls, 660)
+
+    def test_backlog_splice_is_continuous_even_between_packets(self):
+        ring = _Ring()
+        ring.push(np.ones((1000, 2), dtype="f"))
+        ring.push(-np.ones((2000, 2), dtype="f"))
+        ring.trim_to(1800, 192)
+        self.assertEqual(ring.frames, 1800)
+        data = np.frombuffer(ring.take(1800), "f").reshape(-1, 2)
+        self.assertEqual(data[0, 0], 1)
+        self.assertEqual(data[191, 1], -1)
+        self.assertLess(np.abs(np.diff(data[:,0])).max(), 0.017)
+
+    def test_a_short_packet_is_not_left_in_the_ring(self):
+        clock = [0.0]
+        ring = _Ring()
+        def step(dt):
+            clock[0] += dt
+            if clock[0] >= 0.1:
+                engine._stop.set()
+        engine = Engine("input", "output", clock=lambda:clock[0], sleep=step)
+        capture, render = Mock(), Mock()
+        render.period_frames = 480
+        render.queued.return_value = 120
+        chunks = iter([bytes(8*240)])
+        capture.read.side_effect = lambda: next(chunks, b"")
+        processor, _ = loudcore.create(RATE)
+        engine._stream(capture, render, ring, processor, RATE, 1200, 288, 576)
+        self.assertEqual(ring.frames, 0)
+        self.assertEqual(len(render.write.call_args_list[0].args[0]), 8*240)
+
+
+class DeviceCleanupTests(unittest.TestCase):
+    def test_partial_open_releases_interfaces_on_all_paths(self):
+        for kind in (wasapi.SharedRender, wasapi.LoopbackCapture, wasapi.ExclusiveRender):
+            enum = Mock()
+            clients = []
+            def activate(_enum, _ident):
+                client = Mock()
+                client.get_mix_format.side_effect = OSError("removed")
+                client.get_device_period.side_effect = OSError("removed")
+                clients.append(client)
+                return client
+            args = ("fake",) if kind is wasapi.LoopbackCapture else ("fake", RATE)
+            with self.assertRaises((OSError, wasapi.WasapiError)):
+                kind(*args, create=lambda:enum, activate=activate, init=lambda:None)
+            enum.release.assert_called_once()
+            self.assertTrue(clients)
+            for client in clients:
+                client.release.assert_called_once()
+
+    def test_shared_stream_failure_after_activation(self):
+        client, enum = Mock(), Mock()
+        client.initialize.side_effect = OSError("device busy")
+        with self.assertRaises(wasapi.WasapiError):
+            wasapi.SharedRender("fake", RATE, create=lambda:enum,
+                                activate=lambda *_:client, init=lambda:None)
+        client.release.assert_called_once()
+        enum.release.assert_called_once()
 
 
 class EngineTests(unittest.TestCase):
@@ -166,6 +310,16 @@ class MetersTests(unittest.TestCase):
         self.assertEqual(b, 0.0)
         self.assertEqual(c, 1.0)
         self.assertEqual((held_a, held_b, held_c), (False, False, True))
+
+    def test_irregular_packets_keep_six_second_time_axis(self):
+        from loud.engine import Meters, WAVE_COLUMNS
+        for size in (120, 480, 960, 1024, 1920):
+            meter = Meters(rate=RATE)
+            for i in range(0, 6*RATE, size):
+                frames = min(size, 6*RATE-i)
+                meter.feed(0.5*frames, frames, 0)
+            self.assertEqual(len(meter.wave()), WAVE_COLUMNS)
+            self.assertEqual(meter.wave()[0][0], meter.wave()[-1][0])
 
     def test_wave_keeps_only_the_last_columns(self):
         from loud.engine import Meters, WAVE_COLUMNS

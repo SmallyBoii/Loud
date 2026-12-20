@@ -22,7 +22,7 @@ def choose(devices, default_id, saved_output=None, saved_source=None):
 
     output = saved_output if saved_output in ids else None
     if output is None:
-        output = default_id if default_id in real else (real[0] if real else default_id)
+        output = default_id if default_id in real else (real[0] if real else None)
 
     source = saved_source if saved_source in ids and saved_source != output else None
     if source is None:

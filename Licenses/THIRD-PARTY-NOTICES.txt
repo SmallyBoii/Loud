@@ -1,16 +1,13 @@
 Third-party notices
 ===================
 
-Loud itself is released under the MIT license (LICENSE). Loud.exe is built with PyInstaller and contains the
-programs and libraries below, unmodified. Each keeps its own license; the texts are in this folder.
+Reelgain 3.0.0 uses the Smally Public License 1.0. See LICENSE. The notice for
+earlier MIT material is in Previous-MIT.txt. Bundled libraries and build tools
+retain their own licenses. The complete notices accompany the executable.
 
     CPython 3.14 (runtime and standard library)
         PSF-2.0                                   Python-PSF-2.0.txt
         https://www.python.org
-
-    NumPy 2.5.5, with the libraries its wheel bundles (OpenBLAS and others)
-        BSD-3-Clause and others, all listed       NumPy-BSD-3-Clause-and-bundled-libraries.txt
-        https://github.com/numpy/numpy
 
     pywebview 6.2.1 (the window)
         BSD-3-Clause                              pywebview-BSD-3-Clause.txt
@@ -59,11 +56,11 @@ programs and libraries below, unmodified. Each keeps its own license; the texts 
         (programs built with it may use any license)
         https://github.com/pyinstaller/pyinstaller
 
-    Microsoft Visual C++ runtime (vcruntime140 and others, as shipped with Python and NumPy)
+    Microsoft Visual C++ runtime (vcruntime140 and others, as shipped with Python)
         Microsoft redistributable terms
         https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files
 
-Versions are those of the 2.0.0 release build. A build from source uses whatever versions pip installs.
+NumPy 2.5.5 is used for testing only. Its license file is included for reference.
 
 
 Not bundled

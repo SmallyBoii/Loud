@@ -74,11 +74,11 @@ class PolicyConfig:
         finally:
             name.close()
 
-    def get(self, pid):
+    def get(self, pid, role=E_MULTIMEDIA):
         """Endpoint id the app with this process id is routed to, or None if it follows the default."""
         out = c_void_p()
         try:
-            self._iface._m(_GET_SLOT, c_uint, c_uint, c_uint, POINTER(c_void_p))(pid, E_RENDER, E_MULTIMEDIA, byref(out))
+            self._iface._m(_GET_SLOT, c_uint, c_uint, c_uint, POINTER(c_void_p))(pid, E_RENDER, role, byref(out))
         except OSError as e:
             raise RoutingError(f"reading the app's output failed ({wasapi.explain(e)})") from e
         if not out:
@@ -90,17 +90,22 @@ class PolicyConfig:
         finally:
             _combase.WindowsDeleteString(out)
 
+    def get_routes(self, pid):
+        return self.get(pid), self.get(pid, E_CONSOLE)
+
+    def set_routes(self, pid, routes):
+        # The music and console roles can have different destinations.
+        for role, endpoint_id in zip((E_MULTIMEDIA, E_CONSOLE), routes):
+            path = _HString(to_interface_path(endpoint_id) if endpoint_id else None)
+            try:
+                self._iface._m(_SET_SLOT, c_uint, c_uint, c_uint, c_void_p)(pid, E_RENDER, role, path.handle)
+            except OSError as e:
+                raise RoutingError(f"changing the app's output failed ({wasapi.explain(e)})") from e
+            finally:
+                path.close()
+
     def set(self, pid, endpoint_id):
-        """Route the app to `endpoint_id`; None puts it back on "Default"."""
-        path = _HString(to_interface_path(endpoint_id) if endpoint_id else None)
-        try:
-            for role in (E_CONSOLE, E_MULTIMEDIA):
-                try:
-                    self._iface._m(_SET_SLOT, c_uint, c_uint, c_uint, c_void_p)(pid, E_RENDER, role, path.handle)
-                except OSError as e:
-                    raise RoutingError(f"changing the app's output failed ({wasapi.explain(e)})") from e
-        finally:
-            path.close()
+        self.set_routes(pid, (endpoint_id, endpoint_id))
 
     def close(self):
         self._iface.release()

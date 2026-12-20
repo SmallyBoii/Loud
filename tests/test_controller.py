@@ -50,8 +50,10 @@ class FakeKeeper:
         self.source = source
         self.engaged.append(source)
         self.owed = True
+        return self.spotify_open
 
-    def tick(self):
+    def tick(self, pids=None):
+        self.scanned = pids
         return True
 
     def release(self):
@@ -104,6 +106,70 @@ class World:
 
 
 class ControllerTests(unittest.TestCase):
+    def test_finish_and_motion_persist_without_restarting_audio(self):
+        from loud.controller import FINISHES
+        w = World()
+        c = w.controller()
+        c.start()
+        self.assertEqual(c.snapshot()["finish"], "black-cherry")
+        for finish in FINISHES:
+            c.set_finish(finish)
+            self.assertEqual(w.settings["finish"], finish)
+        c.set_motion("off")
+        self.assertEqual(len(w.engines), 1)
+        c.stop()
+        another = World(settings=w.settings).controller()
+        self.assertEqual(another.snapshot()["finish"], "system")
+        self.assertEqual(another.snapshot()["motion"], "off")
+
+    def test_invalid_finish_and_post_close_actions_are_ignored(self):
+        for bad in (None, [], {}, "unknown", "<script>"):
+            c = World(settings={"finish":bad}).controller()
+            self.assertEqual(c.finish, "black-cherry")
+            c.set_finish("orchid")
+            c.set_finish(bad)
+            c.close()
+            c.set_finish("patina")
+            c.set_motion("off")
+            self.assertEqual(c.finish, "orchid")
+            self.assertEqual(c.motion, "system")
+
+    def test_motion_only_accepts_named_options(self):
+        c = World(settings={"motion":True}).controller()
+        self.assertEqual(c.motion, "system")
+        for choice in ("on", "off", "system"):
+            c.set_motion(choice)
+            c.set_motion("unknown")
+            self.assertEqual(c.snapshot()["motion"], choice)
+
+    def test_live_peaks_and_optional_history(self):
+        c = World().controller()
+        c.start()
+        c.engine.meters.take = lambda: (0.25, 0.75, 2.5)
+        s = c.snapshot(False)
+        self.assertEqual((s["in_peak"], s["out_peak"], s["reduction"]), (0.25, 0.75, 2.5))
+        self.assertFalse(s["wave"])
+        self.assertTrue(c.snapshot(True)["wave"])
+        c.stop()
+        s = c.snapshot()
+        self.assertEqual((s["in_peak"], s["out_peak"], s["reduction"]), (0, 0, 0))
+
+    def test_playback_check_uses_one_process_snapshot_and_stops_at_source(self):
+        from loud import spotify, wasapi
+        w = World()
+        c = w.controller()
+        calls = []
+
+        def scan(ids):
+            return spotify.check(ids, lambda: calls.append("pids") or [12, 21],
+                                 lambda dev: calls.append(dev) or [(21, wasapi.SESSION_ACTIVE)])
+
+        c.d.spotify_state = scan
+        c.start()
+        c.tick()
+        self.assertEqual(calls, ["pids", MON])
+        self.assertEqual(w.keeper.scanned, (21, 12))
+
     def test_off_by_default_and_says_spotify_plays_normally(self):
         w = World()
         c = w.controller()
@@ -156,6 +222,23 @@ class ControllerTests(unittest.TestCase):
         e = w.engines[-1]
         self.assertEqual((e.output_id, e.source_id), (MON, SPK))
         self.assertEqual(w.keeper.engaged[-1], SPK)
+
+    def test_late_stop_blocks_a_second_engine_until_the_device_is_free(self):
+        w = World()
+        c = w.controller()
+        c.start()
+        first = w.engines[0]
+        first.stop = lambda: None
+        c.stop()
+        self.assertFalse(w.keeper.owed)
+        c.start()
+        w.now += 3
+        c.tick()
+        self.assertEqual(len(w.engines), 1)
+        first.running = False
+        c.tick()
+        self.assertEqual(len(w.engines), 2)
+        self.assertTrue(c.engine.running)
 
     def test_device_loss_reconnects_after_a_pause(self):
         w = World()
@@ -291,6 +374,86 @@ class ControllerTests(unittest.TestCase):
         w2 = World(settings=dict(w.settings, autostart=True))
         w2.controller()
         self.assertTrue(w2.engines[-1].dense)
+
+    def test_device_loss_restores_music_while_reconnecting(self):
+        w = World()
+        c = w.controller()
+        c.start()
+        c.engine.running = False
+        c.tick()
+        self.assertFalse(w.keeper.owed)
+        w.now += 3
+        c.tick()
+        self.assertEqual(w.keeper.source, MON)
+
+    def test_virtual_default_does_not_restart_the_engine_every_second(self):
+        w = World(devices=DEVICES + [(CABLE, "Virtual Cable")], default=CABLE)
+        c = w.controller()
+        c.start()
+        for _ in range(10):
+            w.now += 1
+            c.tick()
+        self.assertEqual(len(w.engines), 1)
+        self.assertEqual(c.engine.output_id, SPK)
+
+    def test_failed_exclusive_reopen_does_not_trap_spotify(self):
+        w = World()
+        c = w.controller()
+        c.start()
+        FakeEngine.fail_next = ["busy"]
+        c.set_exclusive(True)
+        self.assertFalse(w.keeper.owed)
+        self.assertEqual(c.snapshot()["phase"], "reconnecting")
+
+    def test_bypass_is_identified(self):
+        w = World()
+        c = w.controller()
+        c.start()
+        w.spotify.playing_on = SPK
+        c.tick()
+        self.assertEqual(c.snapshot()["pill_level"], "warn")
+        self.assertIn("Volume mixer", c.snapshot()["pill"])
+
+    def test_invalid_settings_cannot_raise_volume_or_start_playback(self):
+        for gain in ("bad", [], {}, None, True, 27, float("nan"), float("inf")):
+            c = World(settings={"gain_db":gain, "source":[], "dense":"no",
+                                "window":[None]*4, "autostart":True}).controller()
+            self.assertIsNone(c.engine)
+            self.assertEqual(c.gain_db, 0)
+            self.assertFalse(c.dense)
+            self.assertIsNone(c.window)
+            self.assertIsNone(c.saved_source)
+
+    def test_idle_snapshot_limits_windows_calls(self):
+        w = World()
+        c = w.controller()
+        calls = []
+        c.d.get_volume = lambda ident: calls.append(ident) or 0.5
+        c.d.spotify_state = lambda ids: calls.append("scan")
+        for i in range(150):
+            w.now = i/15
+            c.tick()
+            c.snapshot()
+        self.assertNotIn("scan", calls)
+        self.assertLessEqual(len(calls), 25)
+        c.max_volume()
+        c.snapshot()
+        self.assertEqual(calls[-1], SPK)
+
+    def test_duplicate_actions_and_late_keys_do_not_overwrite_preferences(self):
+        w = World()
+        c = w.controller()
+        c.start()
+        c.set_gain(6)
+        c.set_gain(6)
+        c.set_exclusive(False)
+        c.close()
+        c.nudge(1)
+        c.stop()
+        self.assertEqual(len(w.engines), 1)
+        self.assertEqual(len(w.saved), 2)
+        self.assertEqual(w.settings["gain_db"], 6)
+        self.assertTrue(w.settings["autostart"])
 
     def test_short_name(self):
         self.assertEqual(short_name("2 - Desk Monitor (AMD High Definition Audio Device)"), "2 - Desk Monitor")

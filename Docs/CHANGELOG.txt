@@ -1,6 +1,32 @@
 Changelog
 =========
 
+3.0.0   Reelgain
+----------------
+
+    Loud is now Reelgain. The cassette opens a six-second waveform.
+    Nine color finishes, a Windows theme, optional reel animation and
+    a rotary gain dial replace the old controls.
+
+    The native stereo engine selects AVX2 when supported and has a
+    portable x64 path. NumPy is now a test dependency. In a local
+    offline comparison at 48 kHz, +12 dB and 480 stereo frames, Dense
+    processing took 7.00 microseconds per block versus 729.92 on 2.0.
+    At 960 frames it took 12.68 versus 857.45. These are medians of
+    seven 200-call averages with a generated input. The comparison
+    measures the processor only. It excludes device and UI time.
+
+    Improved device recovery, switch handling, shutdown and deferred
+    route restoration. The helper can outlive the main window.
+    The settings location remains unchanged for existing users.
+
+    Checked with generated signals, fake device and routing tests, a
+    packaged self-test and WebView2 interface checks. No physical
+    device latency, listening test or live Spotify routing was verified
+    for this release.
+
+    New work uses Smally Public License 1.0. Earlier MIT grants remain.
+
 2.0.0
 -----
 

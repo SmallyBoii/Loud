@@ -1,18 +1,17 @@
-"""Real-time loop: loopback capture -> gain -> limiter -> exclusive-mode headphone output."""
+"""Real-time loop: loopback capture -> gain -> limiter -> headphone output."""
 import ctypes
 import logging
 import math
 import threading
 import time
 from collections import deque
+from contextlib import ExitStack
 from ctypes import byref, wintypes
-
-import numpy as np
 
 from . import wasapi
 from .config import LOG_PATH
-from .dense import DenseProcessor
-from .dsp import GainStage, Limiter, lin_to_db
+from .dense import FRAME_BYTES, loudcore
+from .dsp import lin_to_db
 
 log = logging.getLogger("loud")
 
@@ -53,14 +52,22 @@ class Meters:
     def feed(self, sum_squares, frames, reduction_db):
         """Called by the engine for every block it plays: the block's summed squared samples (both channels),
         its length, and the most gain reduction the limiter applied in it."""
-        self._col_energy += sum_squares
-        self._col_reduction = max(self._col_reduction, reduction_db)
-        self._frames += frames
-        if self._frames >= self._column_frames:
-            rms = math.sqrt(self._col_energy / (2 * self._frames))
-            level = (lin_to_db(rms) - WAVE_FLOOR_DB) / -WAVE_FLOOR_DB
-            self.history.append((round(min(max(level, 0.0), 1.0), 3), self._col_reduction >= HELD_DB))
-            self._frames, self._col_energy, self._col_reduction = 0, 0.0, 0.0
+        # Fractionally allocate boundary packets, keeping six seconds on screen
+        # regardless of how Windows splits capture packets.
+        if frames <= 0:
+            return
+        power = sum_squares / frames
+        while frames:
+            take = min(frames, self._column_frames - self._frames)
+            self._col_energy += power * take
+            self._col_reduction = max(self._col_reduction, reduction_db)
+            self._frames += take
+            frames -= take
+            if self._frames == self._column_frames:
+                rms = math.sqrt(self._col_energy / (2 * self._frames))
+                level = (lin_to_db(rms) - WAVE_FLOOR_DB) / -WAVE_FLOOR_DB
+                self.history.append((round(min(max(level, 0.0), 1.0), 3), self._col_reduction >= HELD_DB))
+                self._frames, self._col_energy, self._col_reduction = 0, 0.0, 0.0
 
     def wave(self):
         return list(self.history)
@@ -77,35 +84,57 @@ class _Ring:
         self.frames = 0
 
     def push(self, block):
-        self._chunks.append(block)
-        self.frames += len(block)
+        data = memoryview(block).cast("B")
+        self._chunks.append(data)
+        self.frames += len(data) // FRAME_BYTES
 
     def take(self, n):
-        out, left = [], n
-        while left > 0 and self._chunks:
-            head = self._chunks[0]
-            if len(head) <= left:
-                out.append(head)
-                self._chunks.popleft()
-                left -= len(head)
-            else:
-                out.append(head[:left])
-                self._chunks[0] = head[left:]
-                left = 0
-        self.frames -= n - left
-        return np.concatenate(out) if out else np.zeros((0, 2), dtype=np.float32)
+        out = []
+        left = min(self.frames, n) * FRAME_BYTES
+        self.frames -= left // FRAME_BYTES
+        while left:
+            head = self._chunks.popleft()
+            if len(head) > left:
+                self._chunks.appendleft(head[left:])
+                head = head[:left]
+            out.append(head)
+            left -= len(head)
+        return out[0] if len(out) == 1 else b"".join(out)
 
-    def trim_to(self, n):
-        if self.frames > n:
-            self.take(self.frames - n)
+    def trim_to(self, n, blend_frames=0):
+        skip = self.frames - n
+        if skip <= 0:
+            return
+        blend = min(n, skip, blend_frames)
+        if blend < 2:
+            self.take(skip)
+            return
+        # Only on a backlog. Ease across the splice instead of jumping to an
+        # unrelated sample, which can create a click at full gain.
+        old = memoryview(self.take(blend)).cast("f")
+        self.take(skip - blend)
+        data = bytearray(self.take(blend))
+        new = memoryview(data).cast("f")
+        for i in range(blend):
+            x = i / (blend - 1)
+            weight = x*x*(3 - 2*x)
+            for j in (2*i, 2*i+1):
+                new[j] = old[j] + weight*(new[j]-old[j])
+        self._chunks.appendleft(memoryview(data))
+        self.frames += blend
 
 
-def _boost_thread_priority():
+def _boost_thread_priority(cleanup, libraries=ctypes.windll):
     try:
-        ctypes.windll.winmm.timeBeginPeriod(1)
-        ctypes.windll.avrt.AvSetMmThreadCharacteristicsW("Pro Audio", byref(wintypes.DWORD(0)))
+        if libraries.winmm.timeBeginPeriod(1) == 0:
+            cleanup.callback(libraries.winmm.timeEndPeriod, 1)
+        avrt = libraries.avrt
+        avrt.AvSetMmThreadCharacteristicsW.restype = ctypes.c_void_p
+        handle = avrt.AvSetMmThreadCharacteristicsW("Pro Audio", byref(wintypes.DWORD(0)))
+        if handle:
+            cleanup.callback(avrt.AvRevertMmThreadCharacteristics, ctypes.c_void_p(handle))
     except (OSError, AttributeError):
-        pass
+        log.warning("audio thread priority unavailable")
 
 
 def _open_wasapi(source_id, output_id, exclusive):
@@ -122,10 +151,13 @@ class Engine:
     """`exclusive=False` plays into the normal Windows mixer (other apps keep working);
     `exclusive=True` takes the output over and bypasses Windows effects."""
 
-    def __init__(self, source_id, output_id, exclusive=False, open_devices=None, dense=False):
+    def __init__(self, source_id, output_id, exclusive=False, open_devices=None, dense=False,
+                 clock=time.monotonic, sleep=time.sleep):
+        self._clock, self._sleep = clock, sleep
         self.source_id = source_id
         self.output_id = output_id
         self.exclusive = exclusive
+        self._hardware = open_devices is None
         self._open_devices = open_devices or (lambda src, out: _open_wasapi(src, out, exclusive))
         self.gain_db = 0.0
         self.dense = dense             # multiband compression + presence before the limiter (see dense.py)
@@ -154,23 +186,28 @@ class Engine:
         self._thread.join(timeout=2.0)
 
     def _run(self):
-        wasapi.init_com()
-        _boost_thread_priority()
-        capture = render = None
         try:
-            capture, render = self._open_devices(self.source_id, self.output_id)
-            rate = capture.rate
-            target = min(int(rate * TARGET_QUEUE_S), int(render.buffer_frames * 0.6))
-            low_water = int(rate * LOW_WATER_S)
-            prime = int(rate * PRIME_S)
-            ring, gain, limiter = _Ring(), GainStage(rate), Limiter(rate)
-            dense = DenseProcessor(rate)
-            self.meters.set_rate(rate)
-            render.prefill(target)
-            self.info = (f"{render.describe()}, "
-                         f"~{(target + limiter.latency_frames + dense.latency_frames) * 1000 // rate} ms added latency")
-            self._ready.set()
-            self._stream(capture, render, ring, gain, dense, limiter, rate, target, low_water, prime)
+            with ExitStack() as cleanup:
+                if self._hardware:
+                    wasapi.init_com()
+                    cleanup.callback(wasapi.release_com)
+                    _boost_thread_priority(cleanup)
+                capture, render = self._open_devices(self.source_id, self.output_id)
+                cleanup.callback(capture.close)
+                cleanup.callback(render.close)
+                if self._stop.is_set():
+                    return
+                rate = capture.rate
+                target = min(int(rate * TARGET_QUEUE_S), int(render.buffer_frames * 0.6))
+                low_water = int(rate * LOW_WATER_S)
+                prime = int(rate * PRIME_S)
+                processor, delay = loudcore.create(rate)
+                self.meters.set_rate(rate)
+                render.prefill(target)
+                self.info = (f"{render.describe()}, "
+                             f"~{(target + delay) * 1000 // rate} ms added latency")
+                self._ready.set()
+                self._stream(capture, render, _Ring(), processor, rate, target, low_water, prime)
         except (wasapi.WasapiError, OSError) as e:
             self.error = str(e) if isinstance(e, wasapi.WasapiError) else wasapi.explain(e)
             log.warning("engine stopped: %s", self.error)
@@ -178,50 +215,49 @@ class Engine:
             log.exception("engine crashed")
             self.error = f"unexpected error ({type(e).__name__}: {e}); details are in {LOG_PATH}"
         finally:
-            for dev in (render, capture):
-                if dev is not None:
-                    dev.close()
             self._ready.set()
 
-    def _stream(self, capture, render, ring, gain, dense, limiter, rate, target, low_water, prime):
+    def _stream(self, capture, render, ring, processor, rate, target, low_water, prime):
         playing = False
         fade_out_until = None
+        minimum = max(1, min(target, render.period_frames // 4))
+        # With enough audio queued, wake twice per device period. Keep the
+        # short poll for small buffers, stalls, and the final fade.
+        interval = min(0.006, render.period_frames / (2 * rate))
+        high, trim = int(rate * RING_HIGH_S), int(rate * RING_TRIM_TO_S)
         while True:
             if self._stop.is_set() and fade_out_until is None:
-                fade_out_until = time.monotonic() + FADE_OUT_S
-            if fade_out_until is not None and time.monotonic() >= fade_out_until:
+                fade_out_until = self._clock() + FADE_OUT_S
+            if fade_out_until is not None and self._clock() >= fade_out_until:
                 return
 
             fresh = capture.read()
             if len(fresh):
                 ring.push(fresh)
-                self.meters.in_peak = max(self.meters.in_peak, float(np.abs(fresh).max()))
-            if ring.frames > int(rate * RING_HIGH_S):
-                ring.trim_to(int(rate * RING_TRIM_TO_S))
+            if ring.frames > high:
+                ring.trim_to(trim, rate // 250)
             if not playing and ring.frames >= prime:
                 playing = True
 
             queued = render.queued()
-            room = min(target - queued, render.free())
-            if room < max(1, render.period_frames // 4):
-                time.sleep(POLL_S)
-                continue
-
-            if playing and ring.frames > 0:
-                block = ring.take(min(room, ring.frames))
-            elif queued < low_water:
-                block = np.zeros((room, 2), dtype=np.float32)
-                playing = False
-            else:
-                time.sleep(POLL_S)
-                continue
-
-            block = gain.process(block, self.gain_db, mute=fade_out_until is not None)
-            block = dense.process(block, self.dense)
-            block, lowest = limiter.process(block)
-            render.write(block)
-            peak = float(np.abs(block).max()) if len(block) else 0.0
-            self.meters.out_peak = max(self.meters.out_peak, peak)
-            self.meters.feed(float(np.square(block, dtype=np.float64).sum()), len(block), -lin_to_db(lowest))
-            self.meters.reduction_db = max(self.meters.reduction_db, -lin_to_db(lowest))
-            time.sleep(POLL_S)
+            room = target - queued  # target is already capped at 60% of the device buffer
+            pause = POLL_S if fade_out_until is not None else interval
+            # An isolated notification shorter than the priming threshold must
+            # not remain queued and play much later when the next song begins.
+            if room >= minimum and (queued < low_water or (ring.frames and playing)):
+                if ring.frames:
+                    block = ring.take(min(room, ring.frames))
+                else:
+                    block = bytes(room * FRAME_BYTES)
+                    playing = False
+                pcm, incoming, peak, lowest, energy = loudcore.process(
+                    processor, block, self.gain_db, self.dense, fade_out_until is not None)
+                render.write(pcm)
+                frames = len(pcm) // FRAME_BYTES
+                queued += frames
+                reduction = -lin_to_db(lowest)
+                self.meters.in_peak = max(self.meters.in_peak, incoming)
+                self.meters.out_peak = max(self.meters.out_peak, peak)
+                self.meters.feed(energy, frames, reduction)
+                self.meters.reduction_db = max(self.meters.reduction_db, reduction)
+            self._sleep(max(POLL_S, min(pause, (queued - low_water) / rate)))

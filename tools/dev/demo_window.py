@@ -15,7 +15,7 @@ import webview  # noqa: E402
 import capture_window  # noqa: E402
 from loud.webapp import DEFAULT_SIZE, dark_title_bar, ui_file, windows_is_dark  # noqa: E402
 
-TITLE = "Loud demo"     # not "Loud", so a running Loud is never captured by mistake
+TITLE = "Reelgain demo"     # not "Reelgain", so a running Reelgain is never captured by mistake
 
 
 def main(out):
@@ -29,7 +29,7 @@ def main(out):
         time.sleep(1.5)
         dark_title_bar(window.native.Handle.ToInt64(), dark)
         time.sleep(2.0)
-        capture_window.capture(TITLE, out, skip_title_bar=True)    # dev runs show Python's icon there, not Loud's
+        capture_window.capture(TITLE, out, skip_title_bar=True)    # dev runs show Python's icon there, not Reelgain's
         window.destroy()
 
     webview.start(shoot, gui="edgechromium", private_mode=False, storage_path=os.path.join(os.environ["TEMP"], "loud-demo-webview"))

@@ -1,7 +1,7 @@
-"""`Loud.exe --restore-route`: the hidden helper started when Loud closes while Spotify is closed.
+"""`Reelgain.exe --restore-route`: the hidden helper started when Loud closes while Spotify is closed.
 
 Windows only lets Loud put Spotify back on its normal output while Spotify is running, so this waits for
-Spotify to start, restores it, and exits. It also exits as soon as Loud's window opens again (the window
+Spotify to start, restores it, and exits. It also exits as soon as Reelgain's window opens again (the window
 takes over) or when nothing is owed any more. No window, no network, nothing else.
 """
 import ctypes
@@ -30,6 +30,11 @@ def hold_mutex(name):
     return handle, kernel32.GetLastError() == ERROR_ALREADY_EXISTS
 
 
+def close_mutex(handle):
+    if handle:
+        ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(handle))
+
+
 def exists(name):
     kernel32 = ctypes.windll.kernel32
     kernel32.OpenMutexW.restype = ctypes.c_void_p
@@ -41,12 +46,17 @@ def exists(name):
 
 
 def wait_and_restore(keeper, app_running, sleep=time.sleep):
-    """Loop until the restore is done or Loud's window is back. Returns why it stopped."""
+    """Loop until the restore is done or Reelgain's window is back. Returns why it stopped."""
     while True:
         if app_running():
             return "app"
-        if keeper.restore_pending():
-            return "restored"
+        try:
+            if keeper.restore_pending():
+                return "restored"
+        except (OSError, routing.RoutingError) as exc:
+            log.warning("will retry restoring playback: %s", exc)
+            sleep(2.0)
+            continue
         sleep(POLL_S)
 
 
@@ -62,5 +72,10 @@ def main():
                              log=log.info)
     except routing.RoutingError as e:
         log.warning("restore helper: %s", e)
+        wasapi.release_com()
         return
-    log.info("restore helper: %s", wait_and_restore(keeper, lambda: exists(APP_MUTEX)))
+    try:
+        log.info("restore helper: %s", wait_and_restore(keeper, lambda: exists(APP_MUTEX)))
+    finally:
+        keeper.close()
+        wasapi.release_com()
