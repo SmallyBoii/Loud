@@ -79,11 +79,44 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.build.outputs.version }}
+          NOTES: |
+            Loud is now **Reelgain**. Your settings and Spotify route recovery data stay in the same place.
+
+            ![Reelgain in Black cherry with the cassette deck and stereo meters](https://raw.githubusercontent.com/SmallyBoii/Loud/${{ github.sha }}/Docs/screenshots/reelgain.png)
+
+            ### Get started
+
+            Download [Reelgain.exe](https://github.com/SmallyBoii/Loud/releases/download/v3.0.0/Reelgain.exe) for the portable app or [Reelgain-3.0.0.zip](https://github.com/SmallyBoii/Loud/releases/download/v3.0.0/Reelgain-3.0.0.zip) for the app, guide, screenshots and notices. Both downloads include a matching SHA-256 file in the release assets. The executable is unsigned.
+
+            Use Windows 10 or 11 x64, WebView2, Spotify desktop and a second playback output for the silent input. Close Loud first. If you enabled Start with Windows, switch it off in Loud and re-enable it from Reelgain's permanent location. Start at low listening volume with the gain at 0 dB.
+
+            ### What's new
+
+            - Turn the gain dial, watch input and output levels, and click the cassette for six seconds of waveform history.
+            - Pick from nine finishes or follow Windows. Reel motion has its own setting.
+            - The native stereo engine selects AVX2 when available and includes a standard x64 path.
+            - Improved recovery after device changes and shutdown. NumPy is now used only in tests.
+
+            ![Reelgain showing six seconds of waveform history](https://raw.githubusercontent.com/SmallyBoii/Loud/${{ github.sha }}/Docs/screenshots/waveform.png)
+
+            [See the Orchid finish](https://github.com/SmallyBoii/Loud/blob/${{ github.sha }}/Docs/screenshots/orchid.png) · [Read the guide](https://github.com/SmallyBoii/Loud/blob/${{ github.sha }}/README.txt) · [View the changes and measurements](https://github.com/SmallyBoii/Loud/blob/${{ github.sha }}/Docs/CHANGELOG.txt)
+
+            **Checks**
+
+            155 tests and the packaged self-test passed. The interface was checked in WebView2 at three window sizes with fictional devices and generated meter data. Live Spotify routing and listening were not tested for this release.
+
+            New work is covered by the [Smally Public License 1.0](https://github.com/SmallyBoii/Loud/blob/${{ github.sha }}/LICENSE). Earlier MIT grants and third-party licenses remain in effect.
         run: |
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already prepared for $TAG"
             exit 0
           fi
+          title="Reelgain $TAG"
+          if [[ "$TAG" == "v3.0.0" ]]; then
+            title="Reelgain 3.0.0 · Mixtape"
+          else
+            NOTES="See Docs/CHANGELOG.txt in the release ZIP."
+          fi
           gh release create "$TAG" release/Reelgain.exe release/Reelgain.exe.sha256 \
             "release/Reelgain-$VERSION.zip" "release/Reelgain-$VERSION.zip.sha256" \
-            --repo "$GITHUB_REPOSITORY" --title "Reelgain $TAG" --notes "Download Reelgain.exe and double-click it. What changed: Docs\CHANGELOG.txt in the zip." --verify-tag
+            --repo "$GITHUB_REPOSITORY" --title "$title" --notes "$NOTES" --verify-tag
