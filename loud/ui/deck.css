@@ -92,7 +92,7 @@ button:disabled{opacity:.6;cursor:default}
 .hub i{animation:roll 3s linear infinite paused}
 .playing .hub i{animation-play-state:running}
 @keyframes roll{to{transform:rotate(360deg)}}
-#motion{color:inherit;background:var(--shade);padding:5px;border:1px solid currentColor;border-radius:4px;font:inherit}
+#motion,#silentPick{color:inherit;background:var(--shade);padding:5px;border:1px solid currentColor;border-radius:4px;font:inherit}
 #history{position:absolute;inset:0;padding:27px 34px;border-radius:inherit;color:var(--signal);font-size:17px;background:var(--glass)}
 #history canvas{width:100%;height:167px;margin:21px 0}
 .held{color:var(--peak)}
@@ -108,3 +108,7 @@ dialog .pair{display:flex;align-items:center;justify-content:space-between;gap:2
 .pair:has(:disabled){opacity:.65}
 .message{background:var(--glass);color:var(--signal);padding:11px 15px;border-radius:7px;margin:8px 0;overflow-wrap:anywhere}
 #cable{margin-top:12px}
+
+#silentPick{max-width:300px}
+#silentPick:disabled{opacity:.6}
+.device b.ask{text-decoration:underline dotted 1px;text-underline-offset:4px}

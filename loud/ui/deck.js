@@ -103,21 +103,35 @@ function flip() {
   if (wantHistory()) draw(state?.wave || []);
   refresh();
 }
+function sourceOptions(s) {
+  const options = s.sources.map(o => new Option(o.name,o.id,false,o.id===s.source));
+  if (!s.source) {
+    const label = s.source_state==="missing" ? s.source_name.split(" (")[0]+" (not connected)" :
+      s.sources.length ? "Choose\u2026" : "No second output";
+    const placeholder = new Option(label,"",true,true);
+    placeholder.disabled = true;
+    options.unshift(placeholder);
+  }
+  return options;
+}
 function devices(s) {
-  const signature = JSON.stringify([s.source,s.sources,s.source_locked,s.plays_on]);
+  const signature = JSON.stringify([s.source,s.source_name,s.source_state,s.sources,s.source_locked,s.plays_on]);
   if (signature === lastDevices) return;
   lastDevices = signature;
-  const input = $("inputs");
-  const name = s.sources.find(o => o.id === s.source)?.name || "No second output";
-  for (const [id,label] of [["source",name],["plays",s.plays_on]]) {
-    text(id,label.split(" (")[0] || label);
-    $(id).title = label;
+  const name = s.source ? s.source_name :
+    s.source_state==="missing" ? (s.source_name.split(" (")[0])+" (not connected)" :
+    s.sources.length ? "Choose\u2026" : "No second output";
+  text("source",s.source ? name.split(" (")[0] : name);
+  $("source").title = s.source ? name : s.source_name || name;
+  text("plays",s.plays_on.split(" (")[0] || s.plays_on);
+  $("plays").title = s.plays_on;
+  $("source").classList.toggle("ask",!s.source);
+  for (const input of [$("inputs"),$("silentPick")]) {
+    input.replaceChildren(...sourceOptions(s));
+    input.disabled = s.source_locked || !s.sources.length;
+    input.title = s.source_locked ? "Stop Reelgain to change the silent input" : "Choose silent input";
   }
-  input.replaceChildren(...s.sources.map(o => new Option(o.name,o.id,false,o.id===s.source)));
-  input.disabled = s.source_locked || s.sources.length < 2;
-  input.hidden = $("choose").hidden = input.disabled;
-  input.title = "Choose silent input";
-  text("silent",name);
+  $("inputs").hidden = $("choose").hidden = $("inputs").disabled;
   text("listening",s.plays_on);
   text("after",s.afterwards);
 }
@@ -225,7 +239,7 @@ function wire() {
     lastFinish = null;
     command("set_finish",e.target.value);
   };
-  $("inputs").onchange = e => command("set_source",e.target.value);
+  for (const id of ["inputs","silentPick"]) $(id).onchange = e => command("set_source",e.target.value);
   for (const [id,method] of [["dense","set_dense"],["excl","set_exclusive"]]) {
     $(id).onclick = () => {
       const on = $(id).getAttribute("aria-pressed") !== "true";

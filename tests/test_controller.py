@@ -76,7 +76,8 @@ class World:
     def __init__(self, devices=DEVICES, default=SPK, settings=None, keeper=True):
         self.devices = list(devices)
         self.default = default
-        self.settings = dict(settings or {})
+        # The user has already chosen the monitor as the silent output, unless a test says otherwise.
+        self.settings = {"source": MON, "source_name": DEVICES[1][1], **(settings or {})}
         self.saved = []
         self.engines = []
         self.now = 100.0
@@ -212,16 +213,51 @@ class ControllerTests(unittest.TestCase):
         self.assertTrue(w2.engines and w2.engines[-1].running)
         self.assertEqual(c2.snapshot()["phase"], "boosting")
 
-    def test_switching_the_windows_default_moves_loud_and_swaps_the_listening_device(self):
+    def test_making_the_chosen_silent_output_the_default_asks_for_a_new_choice(self):
         w = World()
         c = w.controller()
         c.start()
         w.default = MON                             # you made the monitor your main output
         w.now += 2
         c.tick()
-        e = w.engines[-1]
-        self.assertEqual((e.output_id, e.source_id), (MON, SPK))
-        self.assertEqual(w.keeper.engaged[-1], SPK)
+        self.assertIsNone(c.engine)                 # never swaps to the speakers by itself
+        self.assertIsNone(w.keeper.source)          # Spotify was put back
+        snap = c.snapshot()
+        self.assertEqual((snap["phase"], snap["source_state"]), ("needs_choice", "is_output"))
+        self.assertIn("2 - Desk Monitor", snap["pill"])
+
+    def test_nothing_is_picked_until_the_user_chooses(self):
+        w = World(devices=DEVICES + [(CABLE, "CABLE Input (VB-Audio Virtual Cable)")], settings={"source": None})
+        c = w.controller()
+        c.start()
+        snap = c.snapshot()
+        self.assertEqual(w.engines, [])
+        self.assertIsNone(snap["source"])
+        self.assertEqual((snap["phase"], snap["source_state"]), ("needs_choice", "choose"))
+        self.assertEqual([o["id"] for o in snap["sources"]], [MON, CABLE])
+        c.set_source(MON)
+        w.now += 3
+        c.tick()
+        self.assertEqual(w.engines[-1].source_id, MON)
+        self.assertEqual(w.settings["source"], MON)
+
+    def test_chosen_output_unplugged_waits_for_it_and_never_picks_another(self):
+        w = World(devices=DEVICES[:1] + [(CABLE, "CABLE Input (VB-Audio Virtual Cable)")], settings={"autostart": True})
+        c = w.controller()
+        self.assertEqual(w.engines, [])
+        snap = c.snapshot()
+        self.assertEqual((snap["phase"], snap["source_state"]), ("needs_choice", "missing"))
+        self.assertEqual(snap["source_name"], DEVICES[1][1])
+        self.assertIn("2 - Desk Monitor isn't connected", snap["pill"])
+        w.devices = DEVICES[:1] + [("mon-new-id", DEVICES[1][1])]     # the monitor came back under a new id
+        w.now += 3
+        c.tick()
+        self.assertEqual(w.engines[-1].source_id, "mon-new-id")
+        self.assertEqual(w.settings["source"], "mon-new-id")
+
+    def test_stopped_window_already_says_choose(self):
+        snap = World(settings={"source": None}).controller().snapshot()
+        self.assertEqual(snap["headline"], "Choose a silent input")
 
     def test_late_stop_blocks_a_second_engine_until_the_device_is_free(self):
         w = World()
@@ -271,11 +307,12 @@ class ControllerTests(unittest.TestCase):
         self.assertIsNotNone(c.engine)
 
     def test_one_output_only_asks_for_a_second_one(self):
-        w = World(devices=DEVICES[:1])
+        w = World(devices=DEVICES[:1], settings={"source": None})
         c = w.controller()
         c.start()
         snap = c.snapshot()
         self.assertEqual(snap["phase"], "needs_device")
+        self.assertEqual(snap["source_state"], "none")
         self.assertEqual(w.engines, [])
 
     def test_gain_is_clamped_rounded_saved_and_sent_to_the_engine(self):
@@ -316,11 +353,12 @@ class ControllerTests(unittest.TestCase):
         w = World(devices=DEVICES + [(CABLE, "CABLE Input (VB-Audio Virtual Cable)")])
         c = w.controller()
         c.start()
-        c.set_source(MON)
-        self.assertNotEqual(c.saved_source, MON)
+        c.set_source(CABLE)
+        self.assertEqual(c.saved_source, MON)
         c.stop()
-        c.set_source(MON)
-        self.assertEqual(c.snapshot()["source"], MON)
+        c.set_source(CABLE)
+        self.assertEqual(c.snapshot()["source"], CABLE)
+        self.assertEqual(w.settings["source_name"], "CABLE Input (VB-Audio Virtual Cable)")
 
     def test_exclusive_reopens_the_devices(self):
         w = World()

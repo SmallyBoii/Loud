@@ -29,7 +29,10 @@ First run
        display with a working audio endpoint or a separate virtual cable
        can serve this purpose. Keep that device available in Windows. If you
        need a virtual cable, see https://vb-audio.com/Cable/ for a separate
-       product with its own license.
+       product with its own license. Reelgain never picks this device for
+       you: it waits until you choose one at the bottom of the deck or in
+       Settings, and remembers it. If that device is unplugged, Reelgain
+       says so and waits for it instead of switching to another one.
     3. Start with low listening volume and 0 dB gain. Open Reelgain.exe
        and choose Start. Check the device names along the bottom of the
        deck before increasing gain. An output used for loopback can also

@@ -50,6 +50,8 @@ class Controller:
         if not isinstance(s, dict):
             s = {}
         self.saved_source = s.get("source") if isinstance(s.get("source"), str) else None
+        name = s.get("source_name")
+        self.saved_source_name = name if self.saved_source and isinstance(name, str) else None
         self.exclusive = s.get("exclusive") is True
         self.dense = s.get("dense") is True
         self.finish = s.get("finish") if s.get("finish") in FINISHES else FINISHES[0]
@@ -97,7 +99,7 @@ class Controller:
         return not self._pending_restore
 
     def _save(self):
-        data = {"source": self.saved_source, "exclusive": self.exclusive, "dense": self.dense,
+        data = {"source": self.saved_source, "source_name": self.saved_source_name, "exclusive": self.exclusive, "dense": self.dense,
                 "gain_db": self.gain_db, "autostart": self.want_running, "window": self.window,
                 "finish": self.finish, "motion": self.motion}
         if self._last_save != data:
@@ -110,7 +112,11 @@ class Controller:
     def _pick_devices(self):
         self.devices = self._guard(self.d.list_devices) or []
         default = self._guard(self.d.default_output)
-        self.output, self.source = device_pick.choose(self.devices, default, None, self.saved_source)
+        self.output, self.source = device_pick.choose(self.devices, default, None, self.saved_source,
+                                                      self.saved_source_name)
+        if self.source and self.source != self.saved_source:
+            self.saved_source = self.source        # the chosen device came back under a new Windows id
+            self._save()
 
     def _name(self, ident):
         return dict(self.devices).get(ident, "")
@@ -130,7 +136,7 @@ class Controller:
             self.problem = "No playback devices found."
             return
         if not self.source:
-            self.problem = "needs_device"
+            self.problem = "no_source"
             return
         engine = None
         try:
@@ -243,6 +249,7 @@ class Controller:
             if self.closed or self.engine or ident == self.output or ident not in dict(self.devices):
                 return
             self.saved_source = ident
+            self.saved_source_name = dict(self.devices)[ident]
             self._pick_devices()
             self._save()
 
@@ -292,7 +299,8 @@ class Controller:
             if default and default != self.engine.output_id:
                 devices = self._guard(self.d.list_devices)
                 if devices and default in dict(devices):
-                    chosen, _ = device_pick.choose(devices, default, None, self.saved_source)
+                    chosen, _ = device_pick.choose(devices, default, None, self.saved_source,
+                                                   self.saved_source_name)
                     if chosen != self.engine.output_id:
                         self.d.log("playback output changed")
                         self._reopen()
@@ -344,6 +352,8 @@ class Controller:
                 "startup_on": self._startup_on,
                 "plays_on": self._name(self.output) or "No output found",
                 "source": self.source,
+                "source_name": self._name(self.source) or self.saved_source_name,
+                "source_state": self._source_state(),
                 "sources": [{"id": i, "name": n} for i, n in self.devices if i != self.output],
                 "source_locked": self.engine is not None,
                 "afterwards": self._afterwards(),
@@ -351,11 +361,32 @@ class Controller:
                 "wave": wave,
             }
 
+    def _source_state(self):
+        """ok, choose (nothing chosen yet), missing (chosen but not connected), is_output (chosen device is
+        now the Windows default) or none (no second device to choose from)."""
+        if self.source:
+            return "ok"
+        if self.saved_source:
+            return "is_output" if self.saved_source == self.output else "missing"
+        return "choose" if any(i != self.output for i, _ in self.devices) else "none"
+
     def _headline(self, now):
         """(phase, headline, pill, pill_level). Pill levels: ok, info, warn, bad."""
         sp = self._spotify
-        if self.problem == "needs_device":
-            return "needs_device", "Reelgain needs a second output", "Spotify needs somewhere silent to go", "bad"
+        if not self.engine and self.output:
+            state = self._source_state()
+            name = short_name(self.saved_source_name or "") or "The silent input you chose"
+            if state == "none":
+                return "needs_device", "Reelgain needs a second output", "Spotify needs somewhere silent to go", "bad"
+            if state == "choose":
+                return ("needs_choice", "Choose a silent input",
+                        "Pick the output Spotify detours through", "warn")
+            if state == "missing":
+                return ("needs_choice", "Silent input not connected",
+                        f"{name} isn't connected. Reconnect it or choose another.", "warn")
+            if state == "is_output":
+                return ("needs_choice", "Choose another silent input",
+                        f"{name} is now your Windows default output", "warn")
         if self.engine:
             if sp is not None and not sp.running:
                 return "waiting", "Waiting for Spotify", "Open Spotify and play a song", "info"

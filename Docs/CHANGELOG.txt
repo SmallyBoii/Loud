@@ -1,6 +1,16 @@
 Changelog
 =========
 
+Unreleased
+----------
+
+    You choose the silent input yourself. Reelgain used to take the
+    first other output it found, which could pick a device you hear.
+    It now waits until you choose one, at the bottom of the deck or in
+    Settings. If the chosen device is unplugged, or becomes the Windows
+    default, Reelgain says so and waits instead of choosing another.
+    A device that comes back under a new Windows id is found by name.
+
 3.0.0   Reelgain
 ----------------
 
