@@ -1,5 +1,5 @@
 <#
- Builds Reelgain into one standalone Reelgain.exe in the app folder ..\Reelgain (PyInstaller, no Python needed on the PC).
+ Builds Reelgain into one standalone Reelgain.exe in the app folder, the one above this (PyInstaller, no Python needed on the PC).
    .\build.ps1                      uses .venv if it exists, else the python on PATH
    .\build.ps1 -Python python       uses the python on PATH (what CI does)
 #>
@@ -8,7 +8,7 @@ param(
     [string]$Python,
     [string]$Output
 )
-if (-not $Output) { $Output = Join-Path (Split-Path $PSScriptRoot -Parent) 'Reelgain' }
+if (-not $Output) { $Output = Split-Path $PSScriptRoot -Parent }
 $ErrorActionPreference = 'Stop'
 $env:PIP_DISABLE_PIP_VERSION_CHECK = '1'
 

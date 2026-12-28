@@ -1,4 +1,4 @@
-Reelgain 3.0
+Reelgain 3.1
 ============
 
 Reelgain, formerly Loud, gives Spotify its own gain control on Windows.
@@ -12,7 +12,7 @@ Download and screenshots
     https://github.com/SmallyBoii/Loud/releases/latest
 
     Reelgain.exe             Portable Windows x64 app
-    Reelgain-3.0.0.zip       Same app with documentation and license notices
+    Reelgain-3.1.0.zip       Same app with documentation and license notices
     Docs/screenshots         Black cherry, Orchid and waveform screenshots
 
     The screenshots use fictional device names and generated meter data.
@@ -60,6 +60,16 @@ Controls and limits
     additional level. The sample limiter is not a true-peak guarantee.
     Lower the gain if you hear distortion.
 
+    Max mode is the loudest. It does what Dense does, then trims peaks
+    and keeps most of the damage where the music hides it. Start at +6 dB.
+    More gain trims more, and above that the distortion grows faster than
+    the loudness. Playback is about 50 ms later than in the other modes.
+    Only one of Dense and Max is on at a time.
+
+    Louder is harder on your ears. The WHO weekly limit is 40 hours at
+    80 dB, 4 hours at 90 dB and 20 minutes at 100 dB. Turn the volume
+    down if your ears ring or sound dull afterwards.
+
     Exclusive mode takes over the listening device. Other apps may go
     silent while it is active. Leave it off to share the output. Spotify
     must allow shared playback on the silent input.
@@ -91,9 +101,9 @@ Build and test
     .\tools\native.ps1 -Python .\.venv\Scripts\python.exe
     .\.venv\Scripts\python.exe -m unittest discover -s tests
     .\build.ps1
-    .\tools\package.ps1 -Version 3.0.0
+    .\tools\package.ps1 -Version 3.1.0
 
-    The build writes ..\Reelgain\Reelgain.exe and runs its silent self-test.
+    The build writes ..\Reelgain.exe and runs its silent self-test.
     For a repeat package, select a fresh directory with -Out. The unit
     suite uses generated signals and fake devices. See Docs/CHANGELOG.txt
     for what was tested and Docs/ARCHITECTURE.txt for the signal path.

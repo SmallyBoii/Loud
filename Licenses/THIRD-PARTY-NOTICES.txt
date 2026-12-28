@@ -1,7 +1,7 @@
 Third-party notices
 ===================
 
-Reelgain 3.0.0 uses the Smally Public License 1.0. See LICENSE. The notice for
+Reelgain 3.1.0 uses the Smally Public License 1.0. See LICENSE. The notice for
 earlier MIT material is in Previous-MIT.txt. Bundled libraries and build tools
 retain their own licenses. The complete notices accompany the executable.
 
@@ -56,7 +56,7 @@ retain their own licenses. The complete notices accompany the executable.
         (programs built with it may use any license)
         https://github.com/pyinstaller/pyinstaller
 
-    Microsoft Visual C++ runtime (vcruntime140 and others, as shipped with Python)
+    Microsoft Visual C++ runtime (vcruntime140, msvcp140 and others)
         Microsoft redistributable terms
         https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files
 

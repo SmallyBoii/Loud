@@ -85,12 +85,18 @@ struct Processor {
     double trend = 0, windowPower = 0, lastWindow = 0, change = 1, crests = 0, crestRatio = 10;
     int windowHops = 0;
     int hold = 0, sustain = 0;
+    float roof = ceiling, roofTarget = ceiling;
+    // Off: only a delay. Gentle: recover slowly, because a later stage takes the short peaks.
+    bool enabled = true, gentle = false;
 
     explicit Processor(int hz, double fadeSeconds)
       : rate(hz), hop(2*((hz+750)/1500)), fade(max(1,int(rate*fadeSeconds))),
         ms(1000.0*hop/rate), low(rate,200), mid(rate,2300), presence(rate,5000),
         bass(ms,-10,20,200), voice(ms,-10,8,150), treble(ms,-12,3,100) {}
     int latency() const { return low.width - 1 + 2*hop; }
+    // Let peaks pass the ceiling by this factor, for a later stage to trim.
+    void raise(float factor) { roofTarget = ceiling*factor; }
+    bool raised() const { return roof > ceiling; }
 
     static Pair load(const Frame& x) {
         return _mm_cvtps_pd(_mm_loadl_pi(_mm_setzero_ps(),reinterpret_cast<const __m64*>(&x)));
@@ -186,7 +192,10 @@ struct Processor {
         // Both endpoints of the ramp are constrained by the peak of the
         // entire hop being played. Look one hop ahead to land the attack.
         float top = max(previousPeak,nextPeak);
-        float cap = top > ceiling ? ceiling/top : 1;
+        // Four dB in about a tenth of a second.
+        float slew = float(0.006*ms);
+        roof += std::clamp(roofTarget-roof,-slew,slew);
+        float cap = enabled && top > roof ? roof/top : 1;
         trend = 0.9*trend + rough*(rate/48000.0)*(rate/48000.0) - 0.003*total;
         if (std::abs(trend)<1e-24) trend=0;
         // Releasing into every cycle of a sustained chord creates sidebands.
@@ -217,10 +226,11 @@ struct Processor {
         } else if (hold > 0 || sustain) {
             if (hold) --hold;
         } else {
-            double recovery = dense && !smooth ? 0.19 : 0.007;
+            const bool quick = dense && !smooth && !gentle;
+            double recovery = quick ? 0.19 : gentle ? 0.02 : 0.007;
             double rise = recovery*(1-limit);
             if (steady && trend >= 0 && cap < 1) rise = min(rise, 0.0015*limit);
-            if (dense && !smooth) rise = min(rise, 0.26*limit);
+            if (quick) rise = min(rise, 0.26*limit);
             goal = min(cap, float(limit + rise));
         }
         float delta = (goal-limit)/hop;
@@ -229,7 +239,7 @@ struct Processor {
             auto* slot = reinterpret_cast<float*>(previous+i);
             auto out = _mm_mul_ps(_mm_loadu_ps(slot),gain);
             gain = _mm_add_ps(gain,_mm_set1_ps(2*delta));
-            _mm_storeu_ps(slot,_mm_max_ps(_mm_set1_ps(-ceiling),_mm_min_ps(_mm_set1_ps(ceiling),out)));
+            _mm_storeu_ps(slot,_mm_max_ps(_mm_set1_ps(-roof),_mm_min_ps(_mm_set1_ps(roof),out)));
         }
         applied = min(limit,goal);
         limit = goal;

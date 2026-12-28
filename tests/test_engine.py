@@ -280,6 +280,22 @@ class EngineTests(unittest.TestCase):
         self.assertGreater(dense_rms, clean_rms * 1.5)
         self.assertLessEqual(dense_peak, db_to_lin(-0.3) + 1e-6)
 
+    def test_max_mode_reaches_the_processor(self):
+        def measure(loudest):
+            render = FakeRender()
+            engine = Engine("src", "out", open_devices=lambda s, o: (FakeCapture(amp=0.05), render), dense=True)
+            engine.loudest, engine.gain_db = loudest, 6.0
+            engine.start()
+            time.sleep(1.0)
+            engine.stop()
+            self.assertEqual("Max" in engine.info, loudest)
+            return np.concatenate(render.written)
+
+        dense, loudest = measure(False), measure(True)
+        self.assertLessEqual(np.abs(loudest).max(), db_to_lin(-0.3) + 1e-6)
+        start = [int(np.argmax(np.abs(y).max(axis=1) > 1e-3)) for y in (dense, loudest)]
+        self.assertGreater(start[1], start[0] + RATE // 50)      # the late path was used
+
     def test_open_failure_is_reported(self):
         def boom(s, o):
             raise OSError("device gone")

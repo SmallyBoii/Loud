@@ -1,6 +1,6 @@
 <#
  Packs a release from a built Reelgain.exe (run build.ps1 first):
-   .\tools\package.ps1 -Version 3.0.0
+   .\tools\package.ps1 -Version 3.1.0
  Writes into .\release:
    Reelgain.exe and Reelgain.exe.sha256
    Reelgain-<version>.zip and Reelgain-<version>.zip.sha256
@@ -15,7 +15,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-if (-not $Exe) { $Exe = Join-Path (Split-Path $root -Parent) 'Reelgain\Reelgain.exe' }
+if (-not $Exe) { $Exe = Join-Path (Split-Path $root -Parent) 'Reelgain.exe' }
 if (-not $Out) { $Out = Join-Path $root 'release' }
 if ($Version -notmatch '^[0-9A-Za-z][0-9A-Za-z.\-]*$') { throw "Unsafe version string '$Version'" }
 if (-not (Test-Path $Exe)) { throw "$Exe not found. Run build.ps1 first." }

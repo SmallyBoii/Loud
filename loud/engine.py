@@ -161,6 +161,7 @@ class Engine:
         self._open_devices = open_devices or (lambda src, out: _open_wasapi(src, out, exclusive))
         self.gain_db = 0.0
         self.dense = dense             # multiband compression + presence before the limiter (see dense.py)
+        self.loudest = False           # Max: Dense, then peaks trimmed where the music hides it (native/trim.h)
         self.meters = Meters()
         self.error = None
         self.info = ""
@@ -205,7 +206,7 @@ class Engine:
                 self.meters.set_rate(rate)
                 render.prefill(target)
                 self.info = (f"{render.describe()}, "
-                             f"~{(target + delay) * 1000 // rate} ms added latency")
+                             f"~{(target + delay) * 1000 // rate} ms added latency{', about 50 more in Max' if self.loudest else ''}")
                 self._ready.set()
                 self._stream(capture, render, _Ring(), processor, rate, target, low_water, prime)
         except (wasapi.WasapiError, OSError) as e:
@@ -251,7 +252,8 @@ class Engine:
                     block = bytes(room * FRAME_BYTES)
                     playing = False
                 pcm, incoming, peak, lowest, energy = loudcore.process(
-                    processor, block, self.gain_db, self.dense, fade_out_until is not None)
+                    processor, block, self.gain_db, 2 if self.loudest else int(self.dense),
+                    fade_out_until is not None)
                 render.write(pcm)
                 frames = len(pcm) // FRAME_BYTES
                 queued += frames

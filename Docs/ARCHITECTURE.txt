@@ -14,6 +14,12 @@ How the sound flows
     loudcore otherwise. Both builds use native/audio.h. The processor
     keeps its filter, gain, limiter and meter state between packets.
     Clean and Dense paths share timing so the app can blend between them.
+    Max mode (native/trim.h) lets peaks pass the first limiter by up to
+    5.5 dB. The trimmer clips them in overlapping frames of 2048 samples
+    at 48 kHz, transforms the error and limits it to a masking threshold,
+    eight times per frame. A second limiter takes what is left. This path
+    is 2281 frames later, so Clean and Dense play straight from the first
+    limiter and a 20 ms fade joins the two when the mode changes.
     At 48 kHz the measured processor delay was 233 frames. Windows and
     device buffering add further latency.
 

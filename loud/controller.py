@@ -53,7 +53,8 @@ class Controller:
         name = s.get("source_name")
         self.saved_source_name = name if self.saved_source and isinstance(name, str) else None
         self.exclusive = s.get("exclusive") is True
-        self.dense = s.get("dense") is True
+        self.loudest = s.get("max") is True
+        self.dense = s.get("dense") is True and not self.loudest
         self.finish = s.get("finish") if s.get("finish") in FINISHES else FINISHES[0]
         self.motion = s.get("motion") if s.get("motion") in MOTION_CHOICES else "system"
         value = s.get("gain_db", 0.0)
@@ -100,7 +101,7 @@ class Controller:
 
     def _save(self):
         data = {"source": self.saved_source, "source_name": self.saved_source_name, "exclusive": self.exclusive, "dense": self.dense,
-                "gain_db": self.gain_db, "autostart": self.want_running, "window": self.window,
+                "max": self.loudest, "gain_db": self.gain_db, "autostart": self.want_running, "window": self.window,
                 "finish": self.finish, "motion": self.motion}
         if self._last_save != data:
             try:
@@ -142,6 +143,7 @@ class Controller:
         try:
             engine = self.d.make_engine(self.source, self.output, self.exclusive, self.dense)
             engine.gain_db = self.gain_db
+            engine.loudest = self.loudest
             engine.start()
         except Exception as e:
             self.problem = str(e)
@@ -226,12 +228,19 @@ class Controller:
                 self._save()
 
     def set_dense(self, on):
+        self._set_mode(bool(on), False)
+
+    def set_max(self, on):
+        self._set_mode(False, bool(on))
+
+    def _set_mode(self, dense, loudest):
+        """Clean, Dense or Max: one at a time."""
         with self._lock:
-            if self.closed or self.dense == bool(on):
+            if self.closed or (self.dense, self.loudest) == (dense, loudest):
                 return
-            self.dense = bool(on)
+            self.dense, self.loudest = dense, loudest
             if self.engine:
-                self.engine.dense = self.dense
+                self.engine.dense, self.engine.loudest = dense, loudest
             self._save()
 
     def set_exclusive(self, on):
@@ -347,7 +356,7 @@ class Controller:
                 "running": self.engine is not None, "want_running": self.want_running,
                 "finish": self.finish, "motion": self.motion,
                 "in_peak": in_peak, "out_peak": out_peak, "reduction": reduction,
-                "gain_db": self.gain_db, "dense": self.dense, "exclusive": self.exclusive,
+                "gain_db": self.gain_db, "dense": self.dense, "max": self.loudest, "exclusive": self.exclusive,
                 "startup_available": self._startup_available,
                 "startup_on": self._startup_on,
                 "plays_on": self._name(self.output) or "No output found",

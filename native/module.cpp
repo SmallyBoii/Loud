@@ -2,7 +2,7 @@
 #define NOMINMAX
 #include <Python.h>
 #include <new>
-#include "audio.h"
+#include "trim.h"
 
 using namespace audio;
 
@@ -11,9 +11,9 @@ static PyObject* invalid(const char* reason) {
     return nullptr;
 }
 
-static constexpr char name[] = "loudcore.Processor";
+static constexpr char name[] = "loudcore.Chain";
 static void destroy(PyObject* obj) {
-    delete static_cast<Processor*>(PyCapsule_GetPointer(obj,name));
+    delete static_cast<Chain*>(PyCapsule_GetPointer(obj,name));
 }
 
 static PyObject* create(PyObject*, PyObject* args) {
@@ -21,8 +21,9 @@ static PyObject* create(PyObject*, PyObject* args) {
     double fade = 1.5;
     if (!PyArg_ParseTuple(args,"i|d",&rate,&fade)) return nullptr;
     if (rate<8000 || rate>384000 || !(fade>=0 && fade<=10)) return invalid("bad rate or fade");
-    auto* p = new(std::nothrow) Processor(rate,fade);
-    if (!p) return PyErr_NoMemory();
+    Chain* p;
+    try { p = new Chain(rate,fade); }
+    catch (const std::bad_alloc&) { return PyErr_NoMemory(); }
     PyObject* state = PyCapsule_New(p,name,destroy);
     if (!state) { delete p; return nullptr; }
     return Py_BuildValue("Ni",state,p->latency());
@@ -38,17 +39,18 @@ struct View {
 static PyObject* process(PyObject*, PyObject* args) {
     PyObject *state,*source;
     double db;
-    int dense,mute=0;
-    if (!PyArg_ParseTuple(args,"OOdp|p",&state,&source,&db,&dense,&mute)) return nullptr;
-    auto* p = static_cast<Processor*>(PyCapsule_GetPointer(state,name));
+    int mode,mute=0;
+    if (!PyArg_ParseTuple(args,"OOdi|p",&state,&source,&db,&mode,&mute)) return nullptr;
+    auto* p = static_cast<Chain*>(PyCapsule_GetPointer(state,name));
     if (!p) return nullptr;
     View in;
     if (!in.open(source)) return nullptr;
     if (!in.stereo() || !std::isfinite(db)) return invalid("invalid stereo block or gain");
+    if (mode<Clean || mode>Max) return invalid("invalid mode");
     PyObject* out = PyBytes_FromStringAndSize(nullptr,in.buf.len);
     if (!out) return nullptr;
     auto stats = p->process(static_cast<const Frame*>(in.buf.buf),
-        reinterpret_cast<Frame*>(PyBytes_AS_STRING(out)),int(in.buf.len/8),db,dense,mute);
+        reinterpret_cast<Frame*>(PyBytes_AS_STRING(out)),int(in.buf.len/8),db,Mode(mode),mute);
     return Py_BuildValue("Nfffd",out,stats.input,stats.output,stats.lowest,stats.squares);
 }
 

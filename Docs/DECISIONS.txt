@@ -62,3 +62,11 @@ Decisions
     The new license requires disclosure for distributed changes and a
     meaningful functional improvement for commercial offerings. Earlier
     MIT material and third-party libraries keep their existing permissions.
+
+14. Max mode trims peaks instead of limiting them.
+    A limiter turns everything down for each peak, so a loud song stops
+    getting louder. Blunt clipping is loud but audible, which is why Loud
+    mode was dropped. Max clips too, and keeps the error under a masking
+    threshold (Schroeder spreading, 6 dB below noise and 16 dB below
+    tones). Trade-off: about 50 ms more delay in this mode only, about 9 %
+    of one core at 48 kHz, and still some distortion, more than Dense has.

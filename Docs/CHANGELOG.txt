@@ -1,8 +1,16 @@
 Changelog
 =========
 
-Unreleased
-----------
+3.1.0   Max mode
+----------------
+
+    New Max mode, louder than Dense. It trims peaks, but keeps the error
+    of the trimming below what the music around it hides. More gain trims
+    more, up to about +8 dB. Clean and Dense sound exactly as before.
+    On generated loud pop, rap and rock it measured 1.5 to 2.8 LU above
+    Dense at the same gain, between 0 and +12 dB. It still distorts more
+    than Dense, and plays about 50 ms later than the other modes.
+    Listened to with real music on one headset.
 
     You choose the silent input yourself. Reelgain used to take the
     first other output it found, which could pick a device you hear.
@@ -10,6 +18,9 @@ Unreleased
     Settings. If the chosen device is unplugged, or becomes the Windows
     default, Reelgain says so and waits instead of choosing another.
     A device that comes back under a new Windows id is found by name.
+
+    Checked with 176 tests on generated signals and fake devices, a type
+    check, a packaged self-test and the window with sample data.
 
 3.0.0   Reelgain
 ----------------

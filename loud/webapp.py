@@ -184,6 +184,9 @@ class Api:
     def set_dense(self, on):
         self._run(lambda c: c.set_dense(bool(on)))
 
+    def set_max(self, on):
+        self._run(lambda c: c.set_max(bool(on)))
+
     def set_exclusive(self, on):
         self._run(lambda c: c.set_exclusive(bool(on)))
 

@@ -413,6 +413,23 @@ class ControllerTests(unittest.TestCase):
         w2.controller()
         self.assertTrue(w2.engines[-1].dense)
 
+    def test_max_mode_replaces_dense_and_is_remembered(self):
+        w = World()
+        c = w.controller()
+        c.start()
+        c.set_dense(True)
+        c.set_max(True)
+        self.assertEqual((w.engines[-1].dense, w.engines[-1].loudest), (False, True))
+        self.assertEqual((w.settings["dense"], w.settings["max"]), (False, True))
+        w2 = World(settings=dict(w.settings, autostart=True))
+        c2 = w2.controller()
+        self.assertTrue(w2.engines[-1].loudest)
+        self.assertTrue(c2.snapshot()["max"])
+        c2.set_dense(True)
+        self.assertEqual((w2.engines[-1].dense, w2.engines[-1].loudest), (True, False))
+        c2.set_dense(False)
+        self.assertEqual((c2.dense, c2.loudest), (False, False))
+
     def test_device_loss_restores_music_while_reconnecting(self):
         w = World()
         c = w.controller()

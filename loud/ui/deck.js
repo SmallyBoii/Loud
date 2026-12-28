@@ -161,6 +161,7 @@ function render(s) {
   const action = s.want_running ? "Stop" : "Start";
   if (go.querySelector("span").textContent !== action) go.querySelector("span").textContent = action;
   $("dense").setAttribute("aria-pressed",String(s.dense));
+  $("loudest").setAttribute("aria-pressed",String(s.max));
   $("excl").setAttribute("aria-pressed",String(s.exclusive));
   $("startup").disabled = !s.startup_available;
   $("startup").checked = s.startup_on;
@@ -240,7 +241,7 @@ function wire() {
     command("set_finish",e.target.value);
   };
   for (const id of ["inputs","silentPick"]) $(id).onchange = e => command("set_source",e.target.value);
-  for (const [id,method] of [["dense","set_dense"],["excl","set_exclusive"]]) {
+  for (const [id,method] of [["dense","set_dense"],["loudest","set_max"],["excl","set_exclusive"]]) {
     $(id).onclick = () => {
       const on = $(id).getAttribute("aria-pressed") !== "true";
       $(id).setAttribute("aria-pressed",String(on));
